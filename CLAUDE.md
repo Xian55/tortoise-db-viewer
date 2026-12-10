@@ -129,7 +129,7 @@ python scripts/extract-icons.py       # LOCAL: client MPQ -> assets/icons/custom
 python scripts/extract-spell-icons.py # LOCAL: client SpellIcon.dbc -> scripts/data/spell-icon-map.json (+ custom spell icons)
 python scripts/build-atlas.py         # assets/icons/custom/*.webp -> public/icons/custom-atlas.{webp,json}
 python scripts/extract-maps.py        # LOCAL: client -> public/maps/*.webp + scripts/data/zones.json
-python scripts/extract-area-bounds.py # LOCAL: client ADTs -> scripts/data/subzone-bounds.json (exact coord->area; also the `subzones` table). CLIENT_PROFILE=tbc + TW_CLIENT + AREA_BOUNDS_OUT=scripts/data/subzone-bounds-tbc.json for the TBC client (the ONLY source of Outland bounds)
+python scripts/extract-area-bounds.py # LOCAL: client ADTs -> scripts/data/area-grid.json (per-chunk area: exact coord->area) + scripts/data/subzone-bounds.json (per-area boxes: fallback + the `subzones` table's map extent). CLIENT_PROFILE=tbc + TW_CLIENT + AREA_BOUNDS_OUT=scripts/data/subzone-bounds-tbc.json + AREA_GRID_OUT=scripts/data/area-grid-tbc.json for the TBC client (the ONLY source of Outland bounds)
 python scripts/extract-wmo-areas.py   # LOCAL: client ADT WMO placements + WMOAreaTable.dbc -> scripts/data/wmo-areas.json (what the game calls the INSIDE of a cave/building, which the terrain over it does not know). CLIENT_PROFILE=tbc + TW_CLIENT + WMO_AREAS_OUT=scripts/data/wmo-areas-tbc.json for the TBC client
 python scripts/extract-item-sets.py   # LOCAL: client ItemSet.dbc -> scripts/data/item-sets.json (set names + bonuses + ItemID_* membership; build-db corrects items.set_id to it)
 python scripts/extract-skill-lines.py # LOCAL: client SkillLine.dbc -> scripts/data/skill-lines.json (skill categories)
@@ -1327,14 +1327,21 @@ changes, then `bun scripts/publish-assets.mjs` to push the new tiles.
   map 429, not `DireMaulEntrance`). The map-less instances (no WorldMap at all) fall
   back to a tab-only page.
 - `scripts/extract-area-bounds.py` — LOCAL: reads the client ADTs (per `Map.dbc`
-  continent dir; MCNK terrain chunks carry the real AreaTable id) and accumulates the
-  world-coord bounding box per area → committed `scripts/data/subzone-bounds.json`
-  (`{mapId: [{i:areaId, x0,x1,y0,y1}]}`). build-db assigns each spawn the smallest
-  box containing it, keeping BOTH the leaf area (`spawn_points.sub`, see "Subzones")
-  and that leaf walked up `area_template.zone_id` to the render zone (`.zone`) — exact
-  coord→zone the SQL dumps lack. Re-run on client updates. **Per-expansion**: resolved
-  through `clientData()`, so `CLIENT_PROFILE=tbc` + `AREA_BOUNDS_OUT=…-tbc.json` against
-  a TBC 2.4.3 client yields `subzone-bounds-tbc.json` — the only source of Outland
+  continent dir; MCNK terrain chunks carry the real AreaTable id) and writes two
+  committed files: `scripts/data/area-grid.json` — every chunk's area, per tile
+  (`{mapId: {"<col>_<row>": areaId | [area, run, …]}}`, run-length over `iy*16+ix`,
+  ~300 KB), the thing build-db looks a spawn up in — and the world-coord bounding box
+  per area, `scripts/data/subzone-bounds.json` (`{mapId: [{i:areaId, x0,x1,y0,y1}]}`),
+  now only the fallback and the subzone page's map extent (see the "Zone assignment"
+  gotcha). build-db keeps BOTH the leaf area (`spawn_points.sub`, see "Subzones") and
+  that leaf walked up `area_template.zone_id` to the render zone (`.zone`) — exact
+  coord→zone the SQL dumps lack. Reads only the tiles the map's **WDT** flags (what the
+  client loads) and opens `terrain.MPQ` for the tiles Turtle never patched: without
+  the WDT check, 49 unflagged dev-leftover Azeroth tiles in `terrain.MPQ` (some tagged
+  Dun Morogh) would stretch boxes across the continent. Re-run on client updates.
+  **Per-expansion**: resolved through `clientData()`, so `CLIENT_PROFILE=tbc` +
+  `AREA_BOUNDS_OUT=…-tbc.json` + `AREA_GRID_OUT=…-tbc.json` against a TBC 2.4.3 client
+  yields `subzone-bounds-tbc.json` / `area-grid-tbc.json` — the only source of Outland
   (map 530 `Expansion01`) bounds, and of the TBC-era maps 0/1 that carry Eversong /
   Ghostlands / Azuremyst / Bloodmyst. ADT format is unchanged from 1.12 (MCNK areaid
   at header `+0x34`; split `_obj0`/`_tex0` ADTs only arrive in Cataclysm), so only the
@@ -1763,8 +1770,9 @@ Client-derived **image** trees are no longer committed. CI still can't regenerat
   `scripts/data/item-display-supplement.json`, `scripts/data/spell-icon-map.json`,
   `scripts/data/spell-lookups.json`), zone bounds
   (`scripts/data/zones.json` — the parchment *images* are R2-only, see above),
-  per-area ADT bounds (`scripts/data/subzone-bounds.json`
-  via `extract-area-bounds.py`, for exact coord→zone) plus the WMO interior boxes
+  the per-chunk ADT area grid + per-area ADT bounds (`scripts/data/area-grid.json`,
+  `scripts/data/subzone-bounds.json` via `extract-area-bounds.py`, for exact
+  coord→zone) plus the WMO interior boxes
   (`scripts/data/wmo-areas.json` via `extract-wmo-areas.py`, the area the game names
   INSIDE a cave/building — see "Interiors"), and the "minimap" POI sprite
   sheet `public/icons/poi-atlas.webp` (16-col, 32px grid; sourced from the
@@ -1838,15 +1846,28 @@ Client-derived **image** trees are no longer committed. CI still can't regenerat
   an id threshold if the JSON is absent. Committed (CI has no cmangos DB); re-run on a new
   cmangos Classic DB release or material Turtle world-data change.
 - **Zone assignment is ADT-exact.** Each spawn's `spawn_points.zone` is precomputed
-  in build-db from `scripts/data/subzone-bounds.json` (per-AreaTable bounding boxes
-  extracted from the client ADT terrain chunks by `extract-area-bounds.py`): the
-  smallest box containing the point is its real sub-area, walked up the
-  `area_template.zone_id` hierarchy to the render zone. This replaced the old loose
-  WorldMapArea-rectangle test, which overlapped badly (Jory Zaga → Moonglade instead
-  of Darkshore, Taerar → Azshara instead of Ashenvale, oversized custom-zone boxes
-  swallowing real zones). Zone pages, the NPC-page map/label, and all location
-  columns read this one field. Fallback to the smallest WMA box only where ADTs give
-  no area (~0.4% of spawns); `subzone-bounds.json` absent ⇒ WMA-box behaviour.
+  in build-db from `scripts/data/area-grid.json` — the AreaTable id of every client
+  ADT terrain chunk (33 yards), written by `extract-area-bounds.py` — looked up for the
+  chunk under the point and walked up the `area_template.zone_id` hierarchy to the
+  render zone. This replaced the old loose WorldMapArea-rectangle test, which
+  overlapped badly (Jory Zaga → Moonglade instead of Darkshore, Taerar → Azshara
+  instead of Ashenvale, oversized custom-zone boxes swallowing real zones). Zone pages,
+  the NPC-page map/label, and all location columns read this one field.
+  **A per-area bounding box is NOT exact, and was the primary path until 2026-12.**
+  `subzone-bounds.json` (the box around each area's chunks, "smallest containing box
+  wins") overlaps along every border: Dun Morogh's and the Wetlands' boxes share a
+  ~600-yard strip, so Greatfather Winter (NPC 61171, on a Dun Morogh chunk beside the
+  Ironforge Airfields) was filed under the Wetlands for having the slightly smaller
+  box. Switching to the chunk lookup moved ~2.9k spawns (1.8%), all onto the side of
+  the border their level says (L7 Darkhounds out of Western Plaguelands into Tirisfal,
+  L13 Barrens mobs out of Durotar, L9 Elwynn murlocs out of Duskwood). The boxes stay
+  as the FALLBACK behind a chunk `acceptLeaf` refuses: Turtle painted the hills behind
+  the Northshire stables as Northwind's Crystal Falls, which Northwind's parchment
+  can't draw, and going from there straight to the WMA search filed them under Burning
+  Steppes. The box answer (Northshire Valley) is what the box-only build said, so a
+  refused chunk can never do worse than before. Then the smallest WMA box, only where
+  ADTs give no area at all; both JSONs absent ⇒ WMA-box behaviour. The boxes are also
+  still what a subzone page fits its map to.
   **Terrain is only half of it** — inside a cave or a building the client reads the
   area off the WMO instead, and that answer routinely differs from the ground over it.
   See "Interiors" below; `wmo-areas.json` is consulted first, terrain second.
