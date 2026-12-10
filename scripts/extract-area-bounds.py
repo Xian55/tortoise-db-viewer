@@ -8,9 +8,23 @@ rectangles used for the world map -- which overlap badly (a small zone's box
 clips a neighbour, an oversized custom-zone box blankets several real zones), so
 point-in-box mis-assigns spawns (Jory Zaga -> Moonglade instead of Darkshore,
 Taerar -> Azshara instead of Ashenvale). The client ADT terrain chunks (MCNK)
-each carry the real AreaTable id. Accumulating the world-coord bounds of every
-chunk per area id gives TIGHT per-(sub)area boxes; the smallest box containing a
-spawn is then its true area, which build-db walks up to the render zone.
+each carry the real AreaTable id, and this script writes that per-chunk answer
+out as-is (area-grid.json): build-db looks a spawn's chunk up directly.
+
+The per-area bounding boxes (subzone-bounds.json) are the OLD answer and are no
+longer what decides a spawn's area. A box is the rectangle around an irregular
+shape, so two neighbours' boxes overlap -- Dun Morogh's and the Wetlands' share
+a ~600-yard strip -- and "smallest box wins" then names whichever zone is a
+little smaller, not the one the ground belongs to (Greatfather Winter, NPC
+61171, stands on a Dun Morogh chunk and was filed under the Wetlands). The boxes
+stay for what they ARE right about: the extent a subzone page fits its map to,
+and a fallback where a point has no chunk (a map with no grid, an empty tile).
+
+Only tiles the map's WDT flags are read -- the ones the client actually loads.
+The base terrain.MPQ still carries 49 unflagged Azeroth tiles (dev leftovers far
+off the playable map, a few of them tagged Dun Morogh), which would stretch that
+zone's box across half the continent; and without terrain.MPQ at all, the tiles
+Turtle never patched (one Kalimdor sea tile today) are silently missing.
 
 CI has no client, so the output is committed source (same exception as the zone
 maps / custom icons -- see CLAUDE.md). Re-run only when the client updates.
@@ -18,6 +32,11 @@ maps / custom icons -- see CLAUDE.md). Re-run only when the client updates.
 OUTPUT (committed)
   scripts/data/subzone-bounds.json  { "<mapId>": [{i:areaId, x0,x1,y0,y1}, ...] }
                                      (world coords; z dropped; ints)
+  scripts/data/area-grid.json       { "<mapId>": { "<col>_<row>": tile } }
+                                     tile = one areaId when all 256 chunks agree,
+                                     else a run-length list [area, count, ...]
+                                     over the chunks in index order (iy*16 + ix);
+                                     0 = no area. Tiles with no area are omitted.
 
 REQUIREMENTS  StormLib.dll (x64) ; the Turtle WoW client.
 ENV           TW_CLIENT (default F:/Game/Turtle WoW) ; STORMLIB
@@ -32,6 +51,7 @@ Blood Elf / Draenei zones the 1.12 client has never heard of:
 
   CLIENT_PROFILE=tbc TW_CLIENT="F:/Game/TBC-2.4.3.8606-enGB-Repack" \
   AREA_BOUNDS_OUT=scripts/data/subzone-bounds-tbc.json \
+  AREA_GRID_OUT=scripts/data/area-grid-tbc.json \
   python scripts/extract-area-bounds.py
 
 build-db resolves the per-expansion file through clientData().
@@ -52,11 +72,14 @@ DATA = os.path.join(CLIENT, "Data")
 OUT = os.environ.get("AREA_BOUNDS_OUT") or os.path.join(ROOT, "scripts", "data", "subzone-bounds.json")
 if not os.path.isabs(OUT):
     OUT = os.path.join(ROOT, OUT)
+GRID_OUT = os.environ.get("AREA_GRID_OUT") or os.path.join(ROOT, "scripts", "data", "area-grid.json")
+if not os.path.isabs(GRID_OUT):
+    GRID_OUT = os.path.join(ROOT, GRID_OUT)
 sys.path.insert(0, os.path.join(ROOT, "scripts", "lib"))
 from clientprofile import archives  # noqa: E402
 
 ARCHIVE_ORDER = archives([
-    "dbc.MPQ", "interface.MPQ", "patch.MPQ", "patch-2.MPQ",
+    "terrain.MPQ", "dbc.MPQ", "interface.MPQ", "patch.MPQ", "patch-2.MPQ",
     "patch-3.mpq", "patch-4.mpq", "patch-5.mpq", "patch-6.mpq",
     "patch-7.mpq", "patch-8.mpq", "patch-9.mpq", "patch-Y.mpq", "_Patch-W.mpq",
 ])
@@ -114,6 +137,45 @@ def map_dirs(storm):
     return out
 
 
+def wdt_tiles(storm, mdir):
+    """The set of (col, row) tiles the map's WDT flags as present, or None if no WDT.
+
+    MAIN is 64x64 8-byte entries indexed [row][col] (the ADT file is <map>_<col>_<row>),
+    bit 0 = has ADT. The client loads exactly these, whatever else an archive holds."""
+    wdt = storm.read(f"World\\Maps\\{mdir}\\{mdir}.wdt")
+    if not wdt:
+        return None
+    i, n = 0, len(wdt)
+    while i + 8 <= n:
+        tag = wdt[i:i + 4][::-1]
+        sz = struct.unpack_from("<I", wdt, i + 4)[0]
+        if tag == b"MAIN":
+            base = i + 8
+            return {
+                (col, row)
+                for row in range(64)
+                for col in range(64)
+                if struct.unpack_from("<I", wdt, base + (row * 64 + col) * 8)[0] & 1
+            }
+        i += 8 + sz
+    return None
+
+
+def encode_tile(cells):
+    """256 chunk areas -> one int when uniform, else [area, run, area, run, ...]."""
+    if all(c == cells[0] for c in cells):
+        return cells[0]
+    out, prev, run = [], cells[0], 0
+    for c in cells:
+        if c == prev:
+            run += 1
+        else:
+            out += [prev, run]
+            prev, run = c, 1
+    out += [prev, run]
+    return out
+
+
 def adt_area_chunks(adt):
     """Yield (indexX, indexY, areaid) for each MCNK via the MCIN directory."""
     # find MCIN
@@ -148,17 +210,28 @@ def main():
     print(f"maps: {len(dirs)}")
 
     out = {}
+    grid_out = {}
     for mid, mdir in sorted(dirs.items()):
         if not mdir:
             continue
+        flagged = wdt_tiles(storm, mdir)
         bounds = {}  # areaId -> [x0,x1,y0,y1]
+        grid = {}    # "<col>_<row>" -> encoded tile
         tiles = 0
         for col in range(64):       # col indexes the world Y (west) axis
             for row in range(64):   # row indexes the world X (north) axis
+                if flagged is not None and (col, row) not in flagged:
+                    continue
                 adt = storm.read(f"World\\Maps\\{mdir}\\{mdir}_{col}_{row}.adt")
                 if not adt:
                     continue
                 tiles += 1
+                cells = [0] * 256
+                for ix, iy, aid in adt_area_chunks(adt):
+                    if 0 <= ix < 16 and 0 <= iy < 16:
+                        cells[iy * 16 + ix] = aid
+                if any(cells):
+                    grid[f"{col}_{row}"] = encode_tile(cells)
                 for ix, iy, aid in adt_area_chunks(adt):
                     # chunk world bounds (consistent with resolve: tx=32-y/TILE, ty=32-x/TILE)
                     xMax = (32 - (row + iy / 16)) * TILE
@@ -179,6 +252,7 @@ def main():
             {"i": aid, "x0": round(b[0]), "x1": round(b[1]), "y0": round(b[2]), "y1": round(b[3])}
             for aid, b in sorted(bounds.items())
         ]
+        grid_out[str(mid)] = grid
         print(f"  map {mid} ({mdir}): {tiles} tiles, {len(bounds)} areas")
 
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
@@ -186,6 +260,11 @@ def main():
         json.dump(out, f, separators=(",", ":"))
         f.write("\n")
     print(f"wrote {os.path.relpath(OUT, ROOT)} ({sum(len(v) for v in out.values())} area boxes across {len(out)} maps)")
+    os.makedirs(os.path.dirname(GRID_OUT), exist_ok=True)
+    with open(GRID_OUT, "w", encoding="utf-8") as f:
+        json.dump(grid_out, f, separators=(",", ":"))
+        f.write("\n")
+    print(f"wrote {os.path.relpath(GRID_OUT, ROOT)} ({sum(len(v) for v in grid_out.values())} tiles across {len(grid_out)} maps)")
 
 
 if __name__ == "__main__":

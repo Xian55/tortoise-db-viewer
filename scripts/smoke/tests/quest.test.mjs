@@ -297,8 +297,12 @@ smoke("browse quest dungeon-bridge", () => testBrowseQuestDungeonBridge());
 smoke("quest no-provided 179", () => testQuestNoProvided(179));
 smoke("quest required-drops 179", () => testQuestRequiredDrops(179));
 smoke("quest kill-location 41189", () => testQuestKillLocation(41189));
-smoke("quest map 12/52", () => testQuestMap(12, 52));
-smoke("quest map-bounds 52", () => testQuestMapBounds(52));
+// The multi-zone quest needs two zones on ONE continent (that is what earns the World
+// map view): Goretusk Liver Pie's livers drop in Westfall and Redridge. This used
+// Protect the Frontier (52), whose second Eastern Kingdoms zone was Duskwood only
+// because the box lookup misfiled Elwynn-border Prowlers and bears there.
+smoke("quest map 12/22", () => testQuestMap(12, 22));
+smoke("quest map-bounds 22", () => testQuestMapBounds(22));
 smoke("quest object-link 42087", () => testQuestObjectLink(42087));
 smoke("quest rep-link 14", () => testQuestRepLink(14));
 smoke("quest origin 41189", () => testQuestOrigin(41189));

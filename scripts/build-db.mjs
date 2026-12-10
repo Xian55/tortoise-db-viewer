@@ -2615,14 +2615,20 @@ console.log("Importing zones + spawn points...");
     console.log("  (no zones.json -- run scripts/extract-maps.py for the zone maps)");
   }
 
-  // Assign each spawn to ONE home zone. Primary source: per-(sub)area bounding
-  // boxes extracted from the client ADT terrain chunks (scripts/extract-area-bounds
-  // .py -> subzone-bounds.json), which carry the REAL AreaTable id per chunk. The
-  // smallest such box containing the point is its true sub-area, walked up the
-  // area_template hierarchy to the render zone. This is exact -- it fixes the
-  // overlap mis-assignments the loose WorldMapArea rectangles cause (Jory Zaga ->
-  // Darkshore not Moonglade, Taerar -> Ashenvale not Azshara). Fallback (no ADT
-  // coverage): the smallest containing WMA box.
+  // Assign each spawn to ONE home zone. Primary source: the client ADT terrain chunk
+  // the point stands on (scripts/extract-area-bounds.py -> area-grid.json), each of
+  // which carries the REAL AreaTable id -- a 33-yard cell, looked up directly, walked
+  // up the area_template hierarchy to the render zone. This fixes the overlap
+  // mis-assignments the loose WorldMapArea rectangles cause (Jory Zaga -> Darkshore
+  // not Moonglade, Taerar -> Ashenvale not Azshara).
+  // Second: the per-area bounding boxes from the same chunks (subzone-bounds.json),
+  // smallest containing box wins. That USED to be the primary path and is only right
+  // where boxes don't overlap: Dun Morogh's and the Wetlands' share a ~600-yard strip,
+  // and Greatfather Winter (61171), on a Dun Morogh chunk beside the Ironforge
+  // Airfields, was filed under the Wetlands for having the slightly smaller box. Now
+  // only reached by a point with no chunk (no grid for the map, an empty tile) or one
+  // whose chunk area acceptLeaf refuses (see homeZone).
+  // Last (no ADT coverage at all): the smallest containing WMA box.
   const boxesByMap = new Map();
   for (const z of db.prepare(`SELECT areaid, mapid, locbottom, loctop, locright, locleft FROM zones`).all()) {
     z.area = (z.loctop - z.locbottom) * (z.locleft - z.locright);
@@ -2650,6 +2656,30 @@ console.log("Importing zones + spawn points...");
       console.log(`  subzone-bounds: ${[...subByMap.values()].reduce((n, a) => n + a.length, 0)} area boxes / ${subByMap.size} maps`);
     } else {
       console.log("  (no subzone-bounds.json -- run scripts/extract-area-bounds.py; falling back to WMA boxes)");
+    }
+  }
+  // mapId -> Map(col * 64 + row -> areaId | Int32Array(256) indexed iy * 16 + ix).
+  // Decoded once: ~2.4k tiles, and a uniform tile stays a bare number.
+  const gridByMap = new Map();
+  {
+    const gf = clientData("area-grid.json");
+    if (existsSync(gf)) {
+      let tiles = 0;
+      for (const [mid, obj] of Object.entries(JSON.parse(readFileSync(gf, "utf8")))) {
+        const m = new Map();
+        for (const [k, enc] of Object.entries(obj)) {
+          const [col, row] = k.split("_").map(Number);
+          if (typeof enc === "number") { m.set(col * 64 + row, enc); tiles++; continue; }
+          const cells = new Int32Array(256);
+          for (let i = 0, p = 0; i < enc.length; i += 2) cells.fill(enc[i], p, (p += enc[i + 1]));
+          m.set(col * 64 + row, cells);
+          tiles++;
+        }
+        gridByMap.set(Number(mid), m);
+      }
+      console.log(`  area-grid: ${tiles} ADT tiles / ${gridByMap.size} maps`);
+    } else {
+      console.log("  (no area-grid.json -- run scripts/extract-area-bounds.py; terrain areas fall back to the per-area boxes)");
     }
   }
   // Second source, and the one the terrain can never supply: what the client calls the
@@ -2717,7 +2747,22 @@ console.log("Importing zones + spawn points...");
     }
     return best;
   };
-  const terrainLeaf = (map, x, y) => {
+  // The chunk under the point, by the same tile maths the extractor writes it with
+  // (col = 32 - y/TILE, row = 32 - x/TILE, 16 chunks a side). null = no chunk there.
+  const ADT_TILE = 1600 / 3;
+  const gridLeaf = (map, x, y) => {
+    const g = gridByMap.get(map);
+    if (!g) return null;
+    const tx = 32 - y / ADT_TILE, ty = 32 - x / ADT_TILE;
+    const col = Math.floor(tx), row = Math.floor(ty);
+    if (col < 0 || col > 63 || row < 0 || row > 63) return null;
+    const t = g.get(col * 64 + row);
+    if (t == null) return null;
+    if (typeof t === "number") return t || null;
+    const ix = Math.min(15, Math.floor((tx - col) * 16)), iy = Math.min(15, Math.floor((ty - row) * 16));
+    return t[iy * 16 + ix] || null;
+  };
+  const boxLeaf = (map, x, y) => {
     let best = null, bestArea = Infinity;
     for (const b of subByMap.get(map) || []) {
       if (x < b.x0 || x > b.x1 || y < b.y0 || y > b.y1) continue;
@@ -2727,7 +2772,16 @@ console.log("Importing zones + spawn points...");
   };
   const homeZone = (map, x, y, z) => {
     if (x == null || y == null) return NO_HOME;
-    const t = terrainLeaf(map, x, y);
+    // The chunk's own area first; the box answer only behind it. The box is NOT dead
+    // weight once a grid exists: where acceptLeaf refuses the chunk's area -- Turtle
+    // painted the hills behind the Northshire stables as Northwind's Crystal Falls, a
+    // point Northwind's parchment can't draw -- the next stop used to be the crude WMA
+    // search, which filed those stables under Burning Steppes. The box answer
+    // (Northshire Valley) is what this build always said there, so a refused chunk
+    // never does worse than the box-only build did.
+    const g = gridLeaf(map, x, y);
+    const b = boxLeaf(map, x, y);
+    const t = g ?? b;
     let w = wmoLeaf(map, x, y, z);
     // A WMO box is an AABB around real geometry, so it reaches past the walls. Where it
     // claims the PARENT of what the terrain already says, the terrain is both correct and
@@ -2743,7 +2797,7 @@ console.log("Importing zones + spawn points...");
     // they belong to and into a mini-map that exists to show an entrance. The zone the
     // client names there is right; the zone this site can draw is the continent one.
     if (w != null && areaMapid.has(w) && areaMapid.get(w) !== map) w = null;
-    for (const aid of [w, t]) {
+    for (const aid of [w, g, b]) {
       if (aid == null) continue;
       const hit = acceptLeaf(map, x, y, aid);
       if (hit) return hit;

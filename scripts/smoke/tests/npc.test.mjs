@@ -370,6 +370,12 @@ smoke("npc map-zone 60735 Hateforge", () => testNpcMapZone(60735, 5103));
 // on a different continent from what the terrain alone says.
 smoke("npc map-zone 8282 Firewatch cave", () => testNpcMapZone(8282, 51));
 smoke("npc loc-label 8282 Searing Gorge", () => testNpcLocationLabel(8282, 51));
+// The terrain area is the CHUNK the spawn stands on, not the smallest per-area box
+// over it. Greatfather Winter stands on a Dun Morogh chunk beside the Ironforge
+// Airfields, inside the strip where Dun Morogh's and the Wetlands' boxes overlap --
+// and the Wetlands box is the smaller of the two, so it used to claim him.
+smoke("npc map-zone 61171 Dun Morogh chunk", () => testNpcMapZone(61171, 1));
+smoke("npc loc-label 61171 Dun Morogh", () => testNpcLocationLabel(61171, 1));
 smoke("npc loc-label 80208", () => testNpcLocationLabel(80208, 5225));
 smoke("npc loc-label 596", () => testNpcLocationLabel(596, 40));
 smoke("npc floor-and-model 15990 KT", () => testNpcFloorAndModel(15990));
@@ -377,4 +383,7 @@ smoke("npc faction 80959", () => testNpcFaction(80959, 69));
 smoke("npc hover", () => testNpcHover());
 smoke("browse npc cols", () => testBrowseNpcCols());
 smoke("browse npcs rank=3", () => testBrowse("npcs", "&rank=3"));
-smoke("npc focus-zone 524", () => testNpcFocusZone(524, 10));
+// Great Goretusk really lives in two zones (Westfall 17 spawns, Redridge 30), so fz=40
+// is the minority zone. This used Rockhide Boar (524) with fz=Duskwood, whose 5
+// "Duskwood" spawns were Elwynn-side border spawns misfiled by the per-area box lookup.
+smoke("npc focus-zone 547", () => testNpcFocusZone(547, 40));
