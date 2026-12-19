@@ -364,8 +364,9 @@ export const Q_CONTAINS = `
   LEFT JOIN item_display_info di ON di.ID = i.display_id
   WHERE d.src='i' AND d.owner = ?1 ORDER BY d.chance DESC LIMIT 100`;
 
+// mincount/maxcount = how many of each mat one disenchant yields (Dream Dust 1-2).
 export const Q_DISENCHANTS_INTO = `
-  SELECT i.entry, i.name, i.quality, di.icon, d.chance
+  SELECT i.entry, i.name, i.quality, di.icon, d.chance, d.mincount, d.maxcount
   FROM drops d JOIN items i ON i.entry = d.item
   LEFT JOIN item_display_info di ON di.ID = i.display_id
   WHERE d.src='e' AND d.owner = (SELECT disenchant_id FROM items WHERE entry = ?1)

@@ -24,7 +24,7 @@ import { QUALITY, ITEM_CLASS, WEAPON_SUBCLASS, ARMOR_SUBCLASS, INV_TYPE, BONDING
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const OUT = resolve(ROOT, process.env.OUT_DIR || "dist");
 const DB = process.env.DB_PATH || join(ROOT, "public", "data", "tortoise.sqlite");
-const API_VERSION = "2"; // bump when the JSON shape changes (shifts the CI hash-gate)
+const API_VERSION = "3"; // bump when the JSON shape changes (shifts the CI hash-gate)
 const HASH_ONLY = process.env.HASH_ONLY === "1";
 const ONLY = new Set((process.env.API_ONLY || "").split(",").map((s) => s.trim()).filter(Boolean));
 const LIMIT = Number(process.env.API_LIMIT) || 0;
@@ -105,7 +105,7 @@ function itemJson(id) {
     soldBy: cap(iq.sold.all(id)).map((r) => ({ npc: { id: r.entry, name: r.name }, stock: r.maxcount ?? null, restock: r.incrtime ?? null })),
     containedIn: cap(iq.containedIn.all(id)).map((r) => ({ item: itemRef(r), chance: r.chance, count: { min: r.mincount || 1, max: r.maxcount || 1 } })),
     contains: cap(iq.contains.all(id)).map((r) => ({ item: itemRef(r), chance: r.chance, count: { min: r.mincount || 1, max: r.maxcount || 1 } })),
-    disenchant: cap(iq.disen.all(id)).map((r) => ({ item: itemRef(r), chance: r.chance })),
+    disenchant: cap(iq.disen.all(id)).map((r) => ({ item: itemRef(r), chance: r.chance, count: { min: r.mincount || 1, max: r.maxcount || 1 } })),
     quests: cap(iq.questItem.all(id)).map((r) => ({ quest: { id: r.entry, title: r.title }, role: r.role, count: r.count || 1, level: r.level || 0 })),
     startsQuest: (() => { const q = iq.startsQuest.get(id); return q ? { id: q.entry, title: q.title } : null; })(),
     createdBy: cap(itemCreatedBy(id)),
