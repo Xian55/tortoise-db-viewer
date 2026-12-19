@@ -180,6 +180,21 @@ async function testContainer(id, expectName) {
   return has;
 }
 
+// "Disenchants into" lists how many of each mat one disenchant yields (issue #144).
+// Rugwood Mantle (16739): Dream Dust 1-2, Greater Nether Essence 1-2, Large Radiant Shard 1.
+async function testDisenchantQty(id, expect) {
+  await nav(`?item=${id}`);
+  await page.waitForSelector(".item-rel .tab", { timeout: T });
+  await page.evaluate(() => { const b = [...document.querySelectorAll(".item-rel .tab")].find((t) => /Disenchants into/.test(t.textContent)); if (b) b.click(); });
+  await page.waitForSelector(".item-rel .tabpane:not(.hidden) tbody td[data-label='Qty']", { timeout: T });
+  const rows = await page.$$eval(".item-rel .tabpane:not(.hidden) tbody tr", (trs) => trs.map((tr) => [
+    (tr.querySelector("td[data-label='Item']") || {}).textContent?.trim(),
+    (tr.querySelector("td[data-label='Qty']") || {}).textContent?.trim(),
+  ]));
+  console.log(`disenchant-qty ${id}: ${rows.map((r) => r.join("=")).join(", ")}`);
+  return Object.entries(expect).every(([name, qty]) => rows.some(([n, q]) => n === name && q === qty));
+}
+
 // vendor items with limited stock show a restock cadence (↻ 2h) beside the cap;
 // unlimited stock shows ∞. Medium Leather (2319) restocks up to 5 every 2h at Lhara.
 async function testVendorRestock(id) {
@@ -396,6 +411,7 @@ smoke("item random-suffix 7457", () => testItemRandomSuffix(7457));
 smoke("item random-enchant line 15247", () => testRandomEnchantLine(15247, true));
 smoke("item random-enchant line 2770 absent", () => testRandomEnchantLine(2770, false));
 smoke("item container 16882", () => testContainer(16882, "Junkbox"));
+smoke("item disenchant-qty 16739", () => testDisenchantQty(16739, { "Dream Dust": "1-2", "Greater Nether Essence": "1-2", "Large Radiant Shard": "1" }));
 smoke("item vendor-restock 2319", () => testVendorRestock(2319));
 smoke("item sold-by location+faction 2319", () => testSoldByLocation(2319));
 smoke("item stack badge 2589", () => testStackBadge(2589, 20));

@@ -1096,8 +1096,12 @@ async function showItem(id) {
     { label: "Item", cell: (c) => itemLink(c.entry, c.name, c.quality, c.icon) + dropQty(c.mincount, c.maxcount), value: (c) => c.name },
     { label: "Chance", num: true, cell: (c) => pct(c.chance), value: (c) => c.chance || 0 },
   ];
+  // Qty = mats per disenchant (issue #144). Always shown, single "1" included: how many
+  // you get is the question this tab answers, unlike a loot list where 1 is the norm.
+  const deQty = (d) => { const lo = d.mincount > 0 ? d.mincount : 1, hi = Math.max(lo, d.maxcount || 0); return lo === hi ? `${lo}` : `${lo}-${hi}`; };
   const disenCols = [
     { label: "Item", cell: (d) => itemLink(d.entry, d.name, d.quality, d.icon), value: (d) => d.name },
+    { label: "Qty", num: true, cell: (d) => deQty(d), value: (d) => d.maxcount || 1 },
     { label: "Chance", num: true, cell: (d) => pct(d.chance), value: (d) => d.chance || 0 },
   ];
   const questCols = (showQty, showChoice) => [
