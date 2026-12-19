@@ -95,7 +95,11 @@ export async function launch() {
   browser = await puppeteer.launch({
     executablePath: CHROME,
     headless: true,
-    args: ["--no-sandbox"],
+    // Linux = the GPU-less CI runner. Chrome 159 (runner image 20261214) stopped falling
+    // back to SwiftShader on its own, so WebGL came up null and every map + 3D test timed
+    // out (log: "reason=no-webgl webgl=false"). Ask for the software GL explicitly --
+    // it is the renderer CI ran on all along. A dev box keeps its real GPU.
+    args: ["--no-sandbox", ...(process.platform === "linux" ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : [])],
     userDataDir, // persistent -> OPFS (and thus the DB) survives across runs
   });
   page = await browser.newPage();
