@@ -16,6 +16,7 @@ import { deriveItemPeers } from "./lib/itempeers.mjs";
 import { buildStaging } from "./lib/staging.mjs";
 import { buildCmangosStaging } from "./lib/cmangos-adapter.mjs";
 import { bakeSpellText } from "./lib/spelltext.mjs";
+import { questXp } from "./lib/questxp.mjs";
 import { deriveRaces } from "./lib/races.mjs";
 import { questTeam } from "../src/constants.js";
 
@@ -2153,23 +2154,11 @@ console.log("Importing quests + quest links...");
     srcitem: at("SrcItemId"), prevquest: at("PrevQuestId"), nextquest: at("NextQuestId"),
     moneymax: at("RewMoneyMaxLevel"),
   };
-  // XP fallback. Neither cmangos world DB (Classic or TBC) has a RewXP column, and 2.4.3
-  // has no QuestXP.dbc either -- so every quest showed no XP at all. But patch 1.10.0
-  // added the max-level "quest XP -> gold" conversion, and the server stores its result
-  // in RewMoneyMaxLevel (see Quest::GetRewMoneyMaxLevelAtComplete), so RewXP is
-  // recoverable by inverting it. Rate measured, not assumed: over Turtle's dump (which
-  // has BOTH columns) the money/XP ratio has a hard mode at exactly 0.6, and inverting
-  // 0.6 lands on a whole number for 3489/3493 (99.9%) of cmangos quests.
-  // Only used when the source LACKS the column -- a source that has RewXP always wins,
-  // so the Turtle datasets are untouched (Turtle also rescales some quests to a 6.0
-  // ratio, which this would misread).
-  const XP_TO_GOLD = 0.6;
-  const xpOf = (row) => {
-    if (cols.xp >= 0) return clean(row[cols.xp]);
-    if (cols.moneymax < 0) return null;
-    const m = clean(row[cols.moneymax]);
-    return m > 0 ? Math.round(m / XP_TO_GOLD) : null;
-  };
+  // Neither cmangos world DB (Classic or TBC) has a RewXP column: see questXp. A source that
+  // has it always wins, so the Turtle datasets never get here (Turtle also rescales the gold
+  // of some quests, which this would misread).
+  const xpOf = (row) => (cols.xp >= 0 ? clean(row[cols.xp])
+    : cols.moneymax >= 0 ? questXp(clean(row[cols.level]), clean(row[cols.moneymax])) : null);
   const objText = [1, 2, 3, 4].map((n) => at(`ObjectiveText${n}`));
   const reqItem = [1, 2, 3, 4].map((n) => [at(`ReqItemId${n}`), at(`ReqItemCount${n}`)]);
   const srcItem = [1, 2, 3, 4].map((n) => [at(`ReqSourceId${n}`), at(`ReqSourceCount${n}`)]);

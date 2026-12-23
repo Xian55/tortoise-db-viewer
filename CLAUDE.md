@@ -1650,6 +1650,8 @@ changes, then `bun scripts/publish-assets.mjs` to push the new tiles.
     kind with no preview page (`PLAIN_SHARE`) shares its plain address. Icons on action buttons
     come from `render.js` `uiIcon`, not emoji.
   - `entity.test.mjs` checks each kind, at 320px too: a new kind or row goes in there.
+- An item as a bare icon (the quest list's Rewards) is `render.js` `itemIcon()`: tooltip on hover,
+  its page on click, border = quality, count in the corner.
 - **A plain `count` is `countCol()`** (quest items, reagents, kills): the `qtyCol` rule.
 - Item names render via `itemLink(entry, name, quality, icon)` so they get the
   quality color, lazy icon, and hover tooltip. Icons come from the DB join
@@ -1711,6 +1713,11 @@ now stages a literal `1.0` (a `DERIVE` entry, not a rename), leaving build-db's 
 source-agnostic. **Upstream data can change meaning without changing shape — when a
 number looks off by a suspiciously clean-ish factor, diff the source column against an
 older release before assuming our derivation drifted.**
+
+**Quest XP is worked out from gold.** Neither cmangos DB has a `RewXP` column, so
+`scripts/lib/questxp.mjs` inverts `RewMoneyMaxLevel` by the server's own `Quest::XPValue`. The
+rate climbs from 0.6 copper per XP at level 60 to 6 at 65: one rate for all levels made Outland
+quests give up to 10 times too much. A quest with no level of its own gives none.
 
 **Known upstream gap:** cmangos's TBC-DB has no Outland spawns for Fel Iron / Adamantite /
 Khorium — they exist only inside Coilfang/Auchindoun. Outland herbs are complete. Not a

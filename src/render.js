@@ -387,6 +387,13 @@ export function itemLink(entry, name, quality, icon) {
     `${iconImg(icon)}${esc(name)}</a>`;
 }
 
+// An item as a bare icon: its tooltip on hover, its page on click, the count in the corner.
+export function itemIcon({ entry, name, quality, icon, count }) {
+  const n = count > 1 ? count : "";
+  return `<a class="ilink item-icon" href="?item=${entry}" style="border-color:${qualityColor(quality)}" aria-label="${esc(name)}${n && ` ×${n}`}">` +
+    `${iconImg(icon, "ii-img")}${n && `<span class="ii-n">${n}</span>`}</a>`;
+}
+
 export function npcLink(entry, name) {
   return `<a class="ilink npc" href="?npc=${entry}">${esc(name)}</a>`;
 }
