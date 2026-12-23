@@ -1,5 +1,5 @@
 import { page, nav, T, smoke } from "../harness.mjs";
-import { waitStable } from "./_shared.mjs";
+import { waitStable, testQtyColumn } from "./_shared.mjs";
 
 // Objects browse: interactive gameobjects (harvest nodes/chests/quest objects),
 // name-grouped, with a Spawns column and links to the object detail page.
@@ -111,5 +111,6 @@ smoke("reported object quest 41333 zone", () => testReportedObjectQuestZone(4133
 smoke("reported object 2020104 Gemology Plans", () => testReportedObject(2020104, "Blackrock Spire", "Voone"));
 smoke("reported object item 56105 zone", () => testReportedObjectItemZone(56105, "Blackrock Spire"));
 smoke("object 1731 Copper Vein", () => testObject(1731, "Copper Vein", "Copper Ore"));
+smoke("object qty 1731 contains", () => testQtyColumn("?object=1731", "Contains", { "Rough Stone": "1-2", "Blood Shard": "1-3", "Copper Ore": "1" }));
 smoke("object focus-zone 2852", () => testObjectFocusZone(2852, 10));
 smoke("readable-object 2082 Uther", () => testReadableObject(2082, "Uther"));

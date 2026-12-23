@@ -2,6 +2,7 @@
 // parchment + skull markers), the zone-route auto-detect of instances, dungeon
 // quests, map-less fallbacks, and synthetic-areaId parchment redirects.
 import { page, nav, T, smoke } from "../harness.mjs";
+import { testQtyColumn } from "./_shared.mjs";
 
 async function testDungeons() {
   await nav(`?dungeons`);
@@ -106,6 +107,7 @@ async function testDungeonMap(id, expectZone) {
 
 smoke("dungeons index", () => testDungeons());
 smoke("dungeon 36 Deadmines", () => testDungeon(36, "Deadmines"));
+smoke("dungeon qty 36 boss loot", () => testQtyColumn("?dungeon=36", "Boss Loot", {}));
 smoke("instance-zone 5138 Deadmines", () => testInstanceZone(5138, "Deadmines"));
 smoke("instance-zone 2557 Dire Maul", () => testInstanceZone(2557, "Dire Maul"));
 smoke("dungeon-quests 5208 Gilneas", () => testDungeonQuests(5208, 8));

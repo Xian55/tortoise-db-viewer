@@ -82,8 +82,8 @@ async function testTrainerLocation(spell, npc, expectZone) {
     return tr ? tr.lastElementChild.textContent.replace(/\s+/g, " ").trim() : null;
   }, npc);
   await nav(`?npc=${npc}`);
-  await page.waitForSelector(".npc-head .npc-meta", { timeout: T });
-  const npcMeta = await page.$eval(".npc-head .npc-meta", (e) => e.textContent.replace(/\s+/g, " ").trim());
+  await page.waitForSelector(".npc-loc", { timeout: T });
+  const npcMeta = await page.$eval(".npc-loc", (e) => e.textContent.replace(/\s+/g, " ").trim());
   const ok = !!row && row.includes(expectZone) && npcMeta.includes(expectZone);
   console.log(`trainer-loc spell=${spell} npc=${npc}: spellPage="${row}" npcPage has "${expectZone}"=${npcMeta.includes(expectZone)} ok=${ok}`);
   return ok;

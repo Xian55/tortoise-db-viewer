@@ -317,7 +317,8 @@ GROUP BY c.entry ORDER BY COALESCE(drop_chance, skin_chance, pick_chance) DESC L
 // Group by name: gathering nodes (herbs/ore) have several gameobject_template
 // entries with the same name (different models/phases, same loot) -> one row each.
 export const Q_OBJECT_SOURCE = `
-  SELECT MIN(g.entry) AS entry, g.name, MAX(d.chance) AS chance
+  SELECT MIN(g.entry) AS entry, g.name, MAX(d.chance) AS chance,
+         MIN(d.mincount) AS mincount, MAX(d.maxcount) AS maxcount
   FROM drops d JOIN gameobjects g ON g.data1 = d.owner
   WHERE d.src='o' AND d.item = ?1 GROUP BY g.name ORDER BY chance DESC LIMIT 50`;
 // EVERY gameobject entry that drops an item (one row per entry, not name-collapsed) ->

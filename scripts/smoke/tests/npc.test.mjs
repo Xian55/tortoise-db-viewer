@@ -1,5 +1,5 @@
 import { page, nav, T, smoke } from "../harness.mjs";
-import { testBrowse, waitMapStill } from "./_shared.mjs";
+import { testBrowse, waitMapStill, testQtyColumn, readFactCard } from "./_shared.mjs";
 
 // Measure the in-app (SPA) navigation render time — the actual "click an NPC"
 // path (DB already in memory; just queries + render). Catches query regressions
@@ -28,8 +28,8 @@ async function testNpc(id, expectName, expectTab) {
   // Across ALL panes, not just the visible one: the first tab is now "Stats", whose
   // pane is a key/value block rather than a sortable table.
   const sortableH = await page.$$eval(".npc-page .tabpane th.sortable", (e) => e.length);
-  // Every creature has a display_id -> the meta line must carry the model thumb hook.
-  const display = await page.$eval(".npc-meta .model-link", (e) => e.getAttribute("data-display")).catch(() => null);
+  // Every creature has a display_id -> the fact card must carry the model thumb hook.
+  const display = await page.$eval(".fact-card .model-link", (e) => e.getAttribute("data-display")).catch(() => null);
   console.log(`npc ${id}: name="${name}" tabs=[${tabsList.join(", ")}] sortableHdrs=${sortableH} model=${display}`);
   return name.includes(expectName) && tabsList.length > 0 && sortableH > 0 && !!display && (!expectTab || tabsList.some((t) => t.includes(expectTab)));
 }
@@ -41,7 +41,7 @@ async function testQuestGiverPrune() {
   const roleTags = async (id) => {
     await nav(`?npc=${id}`);
     await page.waitForSelector(".npc-head h1", { timeout: T });
-    return page.$$eval(".npc-head .npc-meta .tagx", (e) => e.map((x) => x.textContent.trim()));
+    return page.$$eval(".npc-roles .tagx", (e) => e.map((x) => x.textContent.trim()));
   };
   const fp = await roleTags(1949);
   const real = await roleTags(196);
@@ -64,12 +64,32 @@ async function testTrainerCols(id) {
   return rows > 0 && !headers.includes("Profession");
 }
 
+// The fact card (labelled rows, copyable ids, one action bar), what stands beside the name
+// -- the map, or the facts themselves when there is none to show -- and the tables below it
+// at the page's full width: Sounds does not fit next to a card.
+async function testNpcFacts(id, labels, hasMap) {
+  await nav(`?npc=${id}`);
+  await page.waitForSelector(".fact-actions .xt-wrap", { timeout: T });
+  const r = await readFactCard();
+  const box = (sel) => page.$eval(sel, (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; });
+  const [head, facts, tables, view] = [await box(".npc-head"), await box(".fact-card"), await box(".npc-rel"), await box(".npc-view")];
+  const beside = hasMap ? await box("#zonemap") : facts;
+  const placed = beside.l > head.r && Math.abs(beside.t - head.t) < 2 && Math.abs(beside.r - view.r) < 2
+    && tables.t > Math.max(facts.b, beside.b) && tables.l === view.l && tables.r === view.r;
+  const copied = [];
+  for (const b of await page.$$(".fact-copy")) { await b.click(); copied.push(await page.evaluate(() => window.__copied)); }
+  const model = await page.$eval(".fact-card .model-link", (e) => e.dataset.display);
+  console.log(`npc facts ${id}: ${JSON.stringify(r)} placed=${placed} copied=[${copied}] model=${model}`);
+  return r.labels.join() === labels.join() && r.actions.join() === "Share,Open in,JSON" && r.tidy && placed
+    && copied.join() === `${id},${model}`;
+}
+
 async function testNpcTypeLink(id) {
   await nav(`?npc=${id}`);
-  await page.waitForSelector(".npc-meta a.nav[href*='browse=npcs']", { timeout: T });
-  const href = await page.$eval(".npc-meta a.nav[href*='browse=npcs']", (e) => e.getAttribute("href"));
-  const label = await page.$eval(".npc-meta a.nav[href*='browse=npcs']", (e) => e.textContent.trim());
-  await page.click(".npc-meta a.nav[href*='browse=npcs']");
+  await page.waitForSelector(".fact-card a.nav[href*='browse=npcs']", { timeout: T });
+  const href = await page.$eval(".fact-card a.nav[href*='browse=npcs']", (e) => e.getAttribute("href"));
+  const label = await page.$eval(".fact-card a.nav[href*='browse=npcs']", (e) => e.textContent.trim());
+  await page.click(".fact-card a.nav[href*='browse=npcs']");
   await page.waitForSelector(".browse table tbody tr", { timeout: T });
   const typeSel = await page.$eval(".filters [data-f='type']", (e) => e.value).catch(() => "?");
   const m = /type=(\d+)/.exec(href);
@@ -164,7 +184,7 @@ async function testNpcMapZone(id, areaid) {
 async function testNpcLocationLabel(id, areaid) {
   await nav(`?npc=${id}`);
   await page.waitForSelector(".npc-head", { timeout: T });
-  const hrefs = await page.$$eval(".npc-head .npc-meta a.ilink.zone", (e) => e.map((x) => x.getAttribute("href")));
+  const hrefs = await page.$$eval(".npc-loc a.ilink.zone", (e) => e.map((x) => x.getAttribute("href")));
   const match = hrefs.some((h) => h.includes(`zone=${areaid}`));
   console.log(`npc-loc-label ${id}: hrefs=${JSON.stringify(hrefs)} wantZone=${areaid} match=${match}`);
   return match;
@@ -188,7 +208,7 @@ async function testNpcFloorAndModel(id) {
 async function testNpcFaction(id, factionId) {
   await nav(`?npc=${id}`);
   await page.waitForSelector(".npc-head", { timeout: T });
-  const has = (await page.$(`.npc-head .npc-meta a.ilink[href*='faction=${factionId}']`)) !== null;
+  const has = (await page.$(`.fact-card a.ilink[href*='faction=${factionId}']`)) !== null;
   console.log(`npc-faction ${id}: factionLink(${factionId})=${has}`);
   return has;
 }
@@ -329,6 +349,8 @@ async function testSkinGearFilter(minRows, wantItem) {
   return names.length >= minRows && names.some((n) => n.includes(wantItem));
 }
 
+smoke("npc facts 3586 with a map", () => testNpcFacts(3586, ["Type", "Level", "NPC ID", "Model ID", "Faction", "Location"], true));
+smoke("npc facts 11502 without a map", () => testNpcFacts(11502, ["Type", "Level", "NPC ID", "Model ID", "Faction"], false));
 smoke("npc-load 15379 perf", () => testNpcLoad(15379, 400));
 // Outlier headline above the Stats table (context.js outlierLine): the one stat that
 // makes this creature unusual, in words. Gor'tesh (9176) hits for ~3x the median
@@ -386,4 +408,6 @@ smoke("browse npcs rank=3", () => testBrowse("npcs", "&rank=3"));
 // Great Goretusk really lives in two zones (Westfall 17 spawns, Redridge 30), so fz=40
 // is the minority zone. This used Rockhide Boar (524) with fz=Duskwood, whose 5
 // "Duskwood" spawns were Elwynn-side border spawns misfiled by the per-area box lookup.
+smoke("npc qty 11502 drops", () => testQtyColumn("?npc=11502", "Drops", {}));
+smoke("npc qty 10184 all singles", () => testQtyColumn("?npc=10184", "Drops", null));
 smoke("npc focus-zone 547", () => testNpcFocusZone(547, 40));

@@ -195,3 +195,63 @@ export async function testCraftBand(route, tabRe, expect) {
   console.log(`craft band ${route}: [${band.join(" ")}] colors=[${colors.join(",")}]`);
   return band.join(" ") === expect.join(" ") && new Set(colors).size === expect.length;
 }
+
+// Open an item/object/NPC tab by its label and read the table under it: headers plus one
+// {header: text} object per row.
+export async function readTab(label) {
+  await page.waitForSelector(".tabbar .tab", { timeout: T });
+  await page.evaluate((l) => { [...document.querySelectorAll(".tab")].find((t) => t.textContent.trim().startsWith(l))?.click(); }, label);
+  await page.waitForFunction((l) => document.querySelector(".tab.active")?.textContent.trim().startsWith(l)
+    && document.querySelector(".tabpane:not(.hidden) tbody tr"), { timeout: T }, label);
+  return page.evaluate(() => {
+    const pane = document.querySelector(".tabpane:not(.hidden)");
+    return {
+      heads: [...pane.querySelectorAll("thead th")].map((h) => h.textContent.replace(/[▲▼]/g, "").trim()),
+      grouped: !!pane.querySelector("tbody tr:not(:has(td[data-label]))"),
+      rows: [...pane.querySelectorAll("tbody tr")].filter((tr) => tr.querySelector("td[data-label]"))
+        .map((tr) => Object.fromEntries([...tr.querySelectorAll("td[data-label]")].map((td) => [td.dataset.label, td.textContent.trim()]))),
+    };
+  });
+}
+
+// Every table that says how many drop says it the same way: a sortable Qty column right
+// before Chance, a number on every row, nothing glued to the item name. `expect` maps the
+// row's first cell to its quantity. expect=null: every row is a single, so no column.
+// (A grouped table sorts inside its groups, so there the order is not checked.)
+export async function testQtyColumn(url, tab, expect) {
+  await nav(url);
+  const { heads, rows, grouped } = await readTab(tab);
+  const at = heads.indexOf("Qty");
+  const glued = rows.some((r) => Object.entries(r).some(([k, v]) => k !== "Qty" && /×\s*\d/.test(v)));
+  if (!expect) {
+    console.log(`qty ${url} "${tab}": heads=[${heads}] glued=${glued}`);
+    return rows.length > 0 && at < 0 && !glued;
+  }
+  const first = heads[0];
+  const wrong = Object.entries(expect).filter(([n, q]) => !rows.some((r) => r[first] === n && r.Qty === q));
+  const blank = rows.filter((r) => !/^\d+(-\d+)?$/.test(r.Qty || "")).length;
+  await page.evaluate(() => [...document.querySelectorAll(".tabpane:not(.hidden) thead th")].find((h) => h.textContent.trim().startsWith("Qty")).click());
+  const top = (await readTab(tab)).rows.map((r) => Number(r.Qty.split("-").pop()));
+  const sorted = grouped || top.every((v, i) => !i || top[i - 1] >= v);
+  console.log(`qty ${url} "${tab}": heads=[${heads}] wrong=${JSON.stringify(wrong)} blank=${blank} glued=${glued} sorted=${sorted} grouped=${grouped} [${top.slice(0, 6)}]`);
+  return at >= 0 && heads[at + 1] === "Chance" && !wrong.length && !blank && !glued && sorted;
+}
+
+// The fact card of an item or NPC page. `tidy`: every action is in its one bar, on one
+// line, inside the card, and no label is cut off.
+export function readFactCard() {
+  return page.evaluate(() => {
+    const bar = document.querySelector(".fact-actions"), B = bar.getBoundingClientRect();
+    const items = [...bar.children].map((e) => e.querySelector(".xt-btn") || e);
+    const boxes = items.map((e) => e.getBoundingClientRect());
+    const oneLine = new Set(boxes.map((b) => `${Math.round(b.top)}/${Math.round(b.height)}`)).size === 1
+      && new Set(items.map((e) => Math.round(e.querySelector("svg").getBoundingClientRect().top))).size === 1;
+    const inside = boxes.every((b) => b.left >= B.left - 1 && b.right <= B.right + 1) && items.every((e) => e.scrollWidth <= e.clientWidth + 1);
+    const stray = document.querySelectorAll("#app .share-btn, #app .cmp-add").length - bar.querySelectorAll(".share-btn, .cmp-add").length;
+    return {
+      labels: [...document.querySelectorAll(".fact-card dt")].map((e) => e.textContent),
+      actions: items.map((e) => e.innerText.trim()),
+      tidy: oneLine && inside && !stray,
+    };
+  });
+}

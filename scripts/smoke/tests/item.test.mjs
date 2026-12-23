@@ -2,7 +2,7 @@
 // custom icons, world-drop split, same-model, compare, sources, buy price,
 // gather/spell links, crafting/reagent relations, share button.
 import { page, nav, T, smoke } from "../harness.mjs";
-import { testShareButton, testLocationSubzoneLink, testCraftBand } from "./_shared.mjs";
+import { testShareButton, testLocationSubzoneLink, testCraftBand, testQtyColumn, readTab, readFactCard } from "./_shared.mjs";
 
 async function testItem(id, expectName) {
   await nav(`?item=${id}`);
@@ -21,7 +21,7 @@ async function testItemWorldDrop(id) {
   await nav(`?item=${id}`);
   await page.waitForSelector(".item-rel .tab", { timeout: T });
   const tabs = await page.$$eval(".item-rel .tab", (e) => e.map((t) => t.textContent.replace(/\s+/g, " ").trim()));
-  const label = await page.$$eval(".item-meta .tagx", (e) => e.some((x) => x.textContent.includes("World Drop"))).catch(() => false);
+  const label = await page.$$eval(".item-sources .tagx", (e) => e.filter((x) => x.textContent.trim() === "World Drop").length === 1).catch(() => false);
   console.log(`item-wd ${id}: tabs=[${tabs.join(", ")}] label=${label}`);
   return tabs.some((t) => t.startsWith("World drop from")) && label;
 }
@@ -110,8 +110,8 @@ async function testMount(itemId, creatureId, expectCreature) {
   // reverse: the summoned creature's page names the item
   await nav(`?npc=${creatureId}`);
   await page.waitForSelector(".npc-head", { timeout: T });
-  const rev = await page.$$eval(".npc-meta", (es) => es.map((e) => e.textContent).join(" | "));
-  const revLink = await page.$(`.npc-meta a[href*="item=${itemId}"]`) !== null;
+  const rev = await page.$eval(".npc-mount", (e) => e.textContent).catch(() => "");
+  const revLink = await page.$(`.npc-mount a[href*="item=${itemId}"]`) !== null;
   // browse: mount=1 filter -> rows, all typed "Mount", + the summoned-model column
   // renders model-link spans (data-display) that drive the 3D hover preview.
   await nav(`?browse=items&mount=1&cols=type,model`);
@@ -142,21 +142,24 @@ async function testCompare(a, b) {
 
 // Items that roll a random suffix (item.random_property) show the client's
 // "<Random enchantment>" placeholder line in the TOOLTIP itself (so it rides along
-// on every hovercard too), plus a "🎲 Random suffix" badge + the pool of possible
-// suffixes with stat ranges + chance (item 7457 "Knight's Gauntlets" -> of the Bear
-// / of the Whale / …).
+// on every hovercard too), plus an "N possible" fact opening a "Random suffixes" tab
+// listing the pool with stat ranges + chance (item 7457 "Knight's Gauntlets" -> of the
+// Bear / of the Whale / …).
 async function testItemRandomSuffix(id) {
   await nav(`?item=${id}`);
   await page.waitForSelector(".item-view", { timeout: T });
   const r = await page.evaluate(() => ({
-    badge: !!document.querySelector('.item-meta .tagx[title*="random"]'),
+    fact: (document.querySelector('.fact-card [data-opentab="suffixes"]') || {}).textContent || "",
     ttLine: (document.querySelector(".tooltip .tt-rand") || {}).textContent || "",
-    rows: document.querySelectorAll(".item-suffixes .suf-list li").length,
-    hasBear: [...document.querySelectorAll(".item-suffixes .suf-name")].some((e) => /of the Bear/i.test(e.textContent)),
-    hasChance: !!document.querySelector(".item-suffixes .suf-chance"),
   }));
-  console.log(`item ${id} random suffix: badge=${r.badge} tt="${r.ttLine}" rows=${r.rows} bear=${r.hasBear} chance=${r.hasChance}`);
-  return r.badge && /^<Random enchantment>$/.test(r.ttLine.trim()) && r.rows > 0 && r.hasBear && r.hasChance;
+  await page.click('.fact-card [data-opentab="suffixes"]');
+  const opened = await page.$eval(".tab.active", (t) => t.textContent.includes("Random suffixes"));
+  const { heads, rows } = await readTab("Random suffixes");
+  const bear = rows.find((x) => x.Suffix === "of the Bear");
+  const total = rows.reduce((n, x) => n + parseFloat(x.Chance), 0);     // one of them always rolls
+  console.log(`item ${id} random suffix: fact="${r.fact}" opened=${opened} tt="${r.ttLine}" heads=[${heads}] rows=${rows.length} bear=${JSON.stringify(bear)} total=${total.toFixed(1)}%`);
+  return r.fact === `${rows.length} possible` && opened && /^<Random enchantment>$/.test(r.ttLine.trim()) && heads.join() === "Suffix,Stats,Chance,Chat link"
+    && !!bear && /^\+\d+(–\d+)? \w+, \+\d+(–\d+)? \w+$/.test(bear.Stats) && Math.abs(total - 100) < 1;
 }
 
 // The placeholder line on its own: present exactly on the items that roll a suffix.
@@ -242,6 +245,28 @@ async function testItemClassLine(id, quality, cls) {
   console.log(`classline ${id}: qual=${JSON.stringify(q)} links=${JSON.stringify(links)}`);
   return !!q && q.t === quality && /\?browse=items&quality=/.test(q.h)
     && links.some((a) => a.t === cls && /\?browse=items&class=/.test(a.h));
+}
+
+// The fact card: labelled rows (one only when it has something to say), the item ID copies,
+// and every action sits in ONE bar, in order, on one line, inside the card.
+async function testItemFacts(id, labels, actions) {
+  await nav(`?item=${id}`);
+  await page.waitForSelector(".fact-actions .xt-chat", { timeout: T });      // the last to arrive
+  const r = await readFactCard();
+  // "Copied" must not resize a button: the bar is full, so a wider one leaves the card.
+  const edges = () => page.$$eval(".fact-actions > *", (els) => els.map((e) => Math.round(e.getBoundingClientRect().right)).join());
+  const before = await edges();
+  await page.click(".fact-actions .xt-chat");
+  await page.waitForFunction(() => document.querySelector(".fact-actions .xt-chat").textContent === "Copied", { timeout: T });
+  const still = await edges() === before;
+  await page.click(".fact-copy");
+  const copied = await page.evaluate(() => window.__copied);
+  // Compare toggles in place; the second click must take it off the list again.
+  const compare = [];
+  for (let i = 0; i < 2; i++) { await page.click(".cmp-add"); compare.push(await page.$eval(".cmp-add", (e) => e.innerText.trim() + e.getAttribute("aria-pressed"))); }
+  console.log(`item facts ${id}: ${JSON.stringify(r)} copied=${copied} still=${still} compare=[${compare}]`);
+  return r.labels.join() === labels.join() && r.actions.join() === actions.join() && r.tidy && still
+    && copied === String(id) && compare.join() === "Addedtrue,Comparefalse";
 }
 
 // readable item (book/letter/document) renders its page_text prose in a .readable
@@ -386,7 +411,7 @@ async function testItemPeerCard(id, wantMetric, wantOutlier) {
 // all rather than an empty one.
 async function testItemNoPeerCard(id) {
   await nav(`?item=${id}`);
-  await page.waitForSelector(".item-main .item-meta", { timeout: T });
+  await page.waitForSelector(".item-main .fact-card", { timeout: T });
   const cards = await page.$$eval(".item-main .peer-card", (e) => e.length).catch(() => 0);
   console.log(`item-peer-none ${id}: cards=${cards}`);
   return cards === 0;
@@ -407,10 +432,16 @@ smoke("item-slots 18042 ammo", () => testItemSlots(18042, "Adds 17.5 damage per 
 smoke("item same-model 33292", () => testSameModel(33292, 2));
 smoke("item mount 18768", () => testMount(18768, 14557, "Swift Dawnsaber"));
 smoke("item compare 47185:47191", () => testCompare(47185, 47191));
+const ACTIONS = ["Compare", "Share", "Open in", "Chat", "JSON"];
+smoke("item facts 12014", () => testItemFacts(12014, ["Type", "Item level", "Item ID", "Source", "Suffixes"], ACTIONS));
+smoke("item facts 16963 wearable", () => testItemFacts(16963, ["Type", "Item level", "Item ID", "Source", "Preview"], ACTIONS));
 smoke("item random-suffix 7457", () => testItemRandomSuffix(7457));
 smoke("item random-enchant line 15247", () => testRandomEnchantLine(15247, true));
 smoke("item random-enchant line 2770 absent", () => testRandomEnchantLine(2770, false));
 smoke("item container 16882", () => testContainer(16882, "Junkbox"));
+smoke("item qty 12014 disenchants into", () => testQtyColumn("?item=12014", "Disenchants into", { "Dream Dust": "2-5", "Small Brilliant Shard": "1" }));
+smoke("item qty 2447 found in object", () => testQtyColumn("?item=2447", "Found in object", { "Tirisfal Glades": "1-4" }));
+smoke("item qty 16885 contains", () => testQtyColumn("?item=16885", "Contains", { "Flash Powder": "1-9", "Dust of Decay": "2-8" }));
 smoke("item disenchant-qty 16739", () => testDisenchantQty(16739, { "Dream Dust": "1-2", "Greater Nether Essence": "1-2", "Large Radiant Shard": "1" }));
 smoke("item vendor-restock 2319", () => testVendorRestock(2319));
 smoke("item sold-by location+faction 2319", () => testSoldByLocation(2319));

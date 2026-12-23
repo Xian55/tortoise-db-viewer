@@ -1,14 +1,14 @@
 import "./style.css";
 import { query, queryOne, preconnect, getMeta, caps } from "./db.js";
 import * as Q from "./queries.js";
-import { qualityColor, renderTooltip, tabs, itemLink, npcLink, dungeonLink, questLink, factionLink, zoneLink, subzoneLink, spellLink, petFamilyLink, objectLink, spellTooltip, spellCost, resolveSpellText, moneyHtml, iconImg, iconGridImg, sourceTags, teamBadge, teamLabel, pct, dropQty, esc, setIconAtlas, setModelThumbs, modelThumbUrl, readableText, craftBand, craftSkill, craftSkillCell } from "./render.js";
+import { qualityColor, renderTooltip, tabs, itemLink, npcLink, dungeonLink, questLink, factionLink, zoneLink, subzoneLink, spellLink, petFamilyLink, objectLink, spellTooltip, spellCost, resolveSpellText, moneyHtml, iconImg, iconGridImg, sourceTags, uiIcon, teamBadge, teamLabel, pct, esc, setIconAtlas, setModelThumbs, modelThumbUrl, readableText, craftBand, craftSkill, craftSkillCell } from "./render.js";
 import { createTable } from "./table.js";
 import { CREATURE_TYPE, CREATURE_RANK, PROFESSION_LABEL, QUEST_TYPE, REP_STANDING, REP_TO_STANDING, REP_EXALTED, repStandingReached, CONTINENT, GAMEOBJECT_TYPE, INV_TYPE, QUALITY, ITEM_CLASS, questZoneLabel, classRestrictions, setClassMask, raceRestrictions, questFaction, npcRoles, DMG_SCHOOL, RESISTANCES, SPELL_SCHOOL, POWER_TYPE, SPELL_DISPEL, SPELL_MECHANIC, SPELL_EFFECT, SPELL_AURA, SPELL_FLAGS, GEAR_STAT_LABEL, GEAR_CRITERIA, MAX_SKILL, skinningReq } from "./constants.js";
 import { showBrowse } from "./browse.js";
 import { selbarHtml, updateSelbar, wireSelbar } from "./selbar.js";
 import { showCharacters, showCharacter, showSharedLoadout } from "./character.js";
 import { showWeightSets, showSharedWeightSet } from "./weightsets.js";
-import { externalMenuHtml, wireExternalMenu, chatMacro, chatButtonHtml, wireChatButton } from "./external.js";
+import { externalMenuHtml, wireExternalMenu, chatMacro, chatButtonHtml, wireChatButton, copyFeedback } from "./external.js";
 import { initHovercards } from "./hovercard.js";
 import { runSearch, initSearchDropdown, ftsQuery } from "./search.js";
 import { DRESS_SLOT, HAND_BY_INV } from "./chargear.js";
@@ -134,6 +134,18 @@ const fmtDuration = (s) => {
 const stockCell = (s) => (s.maxcount > 0
   ? `${s.maxcount}${s.incrtime > 0 ? ` <span class="dim" title="Restocks 1 every ${fmtDuration(s.incrtime)}">↻&nbsp;${fmtDuration(s.incrtime)}</span>` : ""}`
   : "∞");
+// How many come at once -- the ONE way a stack size is shown, on every table whose rows
+// carry mincount/maxcount (loot, containers, objects, boss loot, disenchanting). A column
+// rather than a "×2" glued to the item name, so it sorts. Every row says its number, "1"
+// included; the column goes away only where the whole table is ones.
+const qtyLo = (d) => (d.mincount > 0 ? d.mincount : 1);
+const qtyHi = (d) => Math.max(qtyLo(d), d.maxcount || 0);
+const qtyCol = {
+  label: "Qty", num: true,
+  cell: (d) => (qtyLo(d) === qtyHi(d) ? `${qtyHi(d)}` : `${qtyLo(d)}-${qtyHi(d)}`),
+  value: (d) => qtyHi(d) + qtyLo(d) / 1e4,           // by the most you can get, then the least
+  hideIf: (rows) => rows.every((d) => qtyHi(d) === 1),
+};
 const stockCol = { label: "Stock", num: true, cls: "muted", cell: stockCell, value: (s) => (s.maxcount > 0 ? s.maxcount : Infinity) };
 
 // ---- sortable-table registry (mounted after innerHTML) ----
@@ -171,6 +183,12 @@ function wireTabs() {
     // nothing extra for the visitors who never touch the tab.
     bar.dispatchEvent(new CustomEvent("tabshow", { detail: { id: btn.dataset.tab }, bubbles: true }));
   });
+  // A fact that has a tab of its own opens it. On a phone the tabs are a screen further
+  // down, so bring them into view -- without that the tap looks like it did nothing.
+  app.querySelectorAll("[data-opentab]").forEach((b) => b.addEventListener("click", () => {
+    bar.querySelector(`.tab[data-tab="${b.dataset.opentab}"]`)?.click();
+    bar.scrollIntoView({ block: "nearest" });
+  }));
 }
 
 // ---- routing ----
@@ -505,15 +523,30 @@ const SHARE_PREFIX = { item: "i", npc: "n", quest: "q", spell: "s", object: "o",
 // Entities exposed by the public JSON API (scripts/build-api.mjs emits i/n/q/s).
 // Drives the "{ } JSON" button next to Share.
 const API_PREFIX = { item: "i", npc: "n", quest: "q", spell: "s" };
+// The fact card of an item or NPC page: one labelled row per [label, html, class], rows with
+// nothing to say left out, then a bar for the actions (filled by the add…Button functions).
+const factCard = (facts) => `<div class="fact-card"><dl>${facts.filter(([, html]) => html)
+  .map(([label, html, cls]) => `<div class="fact"><dt>${label}</dt><dd${cls ? ` class="${cls}"` : ""}>${html}</dd></div>`).join("")
+}</dl><div class="fact-actions"></div></div>`;
+// An id is there to be pasted somewhere, so it comes with its own copy button.
+const copyBtn = (value, what) => `<button type="button" class="fact-copy" data-copy="${esc(String(value))}" title="Copy the ${what}" aria-label="Copy the ${what}">${uiIcon("copy")}</button>`;
+function wireFactCard() {
+  app.querySelectorAll(".fact-copy").forEach((b) => b.addEventListener("click", () =>
+    copyFeedback(b, b.dataset.copy, uiIcon("check"), uiIcon("cross"))));
+}
+// That bar: Compare · Share · Open in · Chat · JSON, as far as the entity has them. null on
+// the pages that string the same buttons after their heading.
+const actionBar = () => app.querySelector(".fact-actions");
 function addShareButton() {
   const params = new URLSearchParams(location.search);
   let param = null, id = null;
   for (const k in SHARE_PREFIX) { const v = params.get(k); if (v) { param = k; id = v; break; } }
   if (!id) return;
-  // anchor: the page heading (most pages) or the meta line (item/spell pages put
-  // the name in a tooltip card, not an <h1>).
-  const anchor = app.querySelector("h1, .item-meta, .spell-sub");
-  if (!anchor || (anchor.nextElementSibling && anchor.nextElementSibling.classList.contains("share-btn"))) return;
+  // A fact card has a bar of its own for these; elsewhere they follow the page heading
+  // (or the meta line, on the spell page, whose name is in a tooltip card, not an <h1>).
+  const bar = actionBar();
+  const anchor = bar || app.querySelector("h1, .spell-sub");
+  if (!anchor || app.querySelector(".share-btn")) return;
   // Unfurl-capable share link (see OG_BASE / HAS_OG_API). Falls back to the plain app
   // URL when no OG origin is configured (a fork without the Worker) or when this dataset
   // has no unfurl coverage -- the fallback is built from location.pathname, NOT
@@ -528,16 +561,10 @@ function addShareButton() {
   btn.title = HAS_OG_API
     ? "Copy a link that shows a rich preview in Discord, Twitter, etc."
     : "Copy a link to this page";
-  btn.textContent = "🔗 Share";
-  btn.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(url);
-      btn.textContent = "✓ Link copied";
-      setTimeout(() => { btn.textContent = "🔗 Share"; }, 1600);
-    } catch { btn.textContent = "Copy failed"; }
-  });
-  anchor.insertAdjacentElement("afterend", btn);
-  // "{ } JSON" — open the entity's rich JSON API endpoint (item/npc/quest/spell
+  btn.innerHTML = `${uiIcon("share")}Share`;
+  btn.addEventListener("click", () => copyFeedback(btn, url));
+  if (bar) bar.append(btn); else anchor.insertAdjacentElement("afterend", btn);
+  // "JSON" — open the entity's rich JSON API endpoint (item/npc/quest/spell
   // only): the same data the page shows. Cross-origin / not .nav|.ilink, so the SPA
   // interceptor leaves it; opens in a new tab.
   if (API_PREFIX[param] && HAS_OG_API) {
@@ -547,12 +574,12 @@ function addShareButton() {
     j.target = "_blank";
     j.rel = "noopener";
     j.title = "View this entity's data as JSON (public API)";
-    j.textContent = "{ } JSON";
+    j.innerHTML = `${uiIcon("json")}JSON`;
     btn.insertAdjacentElement("afterend", j);
   }
 }
 
-// "🌐 Open in ▾" — the same entity on TurtleDB / OctoWow / Wowhead / WoW Classic DB.
+// "Open in ▾" — the same entity on TurtleDB / OctoWow / Wowhead / WoW Classic DB.
 // Kept OUT of addShareButton and run separately because it is async (it looks up the
 // Turtle-custom flag) and Share must not wait on a DB round-trip to appear.
 async function addExternalMenu() {
@@ -562,8 +589,10 @@ async function addExternalMenu() {
   if (!id) return;
   // After the LAST existing button, so the row reads Share · JSON · Open in rather than
   // the menu wedging itself between Share and JSON.
+  // (In a fact card's bar JSON stays last instead: it is the one few visitors want.)
+  const bar = actionBar();
   const btns = app.querySelectorAll(".share-btn:not(.xt-btn)");
-  const anchor = btns[btns.length - 1] || app.querySelector("h1, .item-meta, .spell-sub");
+  const anchor = (bar && bar.querySelector(".share-btn:not(.json-btn)")) || btns[btns.length - 1] || app.querySelector("h1, .spell-sub");
   if (!anchor || app.querySelector(".xt-wrap")) return;
   // One row: the display name (for the chat macro) and the Turtle-custom flag. Only
   // items/creatures/quests carry the flag; the rest are offered everywhere rather than
@@ -615,26 +644,24 @@ function renderCompareTray() {
   el.querySelector(".cmp-tray-clear").onclick = () => setCmp([]);
 }
 
-// Item pages get an "add to compare" toggle next to the Share button.
+// Item pages get an "add to compare" toggle, first in the action bar.
 function addCompareButton() {
-  const params = new URLSearchParams(location.search);
-  const id = Number(params.get("item"));
-  if (!id) return;
-  const anchor = app.querySelector(".item-meta");
-  if (!anchor || anchor.querySelector(".cmp-add")) return;
-  const inList = getCmp().includes(id);
+  const id = Number(new URLSearchParams(location.search).get("item"));
+  const bar = actionBar();
+  if (!id || !bar || bar.querySelector(".cmp-add")) return;
   const btn = document.createElement("button");
   btn.type = "button";
-  btn.className = "cmp-add" + (inList ? " on" : "");
-  btn.title = "Add this item to the compare list";
-  btn.textContent = inList ? "⚖ In compare" : "⚖ Compare";
-  btn.addEventListener("click", () => {
-    toggleCmp(id);
-    const now = getCmp().includes(id);
-    btn.classList.toggle("on", now);
-    btn.textContent = now ? "⚖ In compare" : "⚖ Compare";
-  });
-  anchor.appendChild(btn);
+  btn.className = "cmp-add";
+  const show = () => {
+    const on = getCmp().includes(id);
+    btn.classList.toggle("on", on);
+    btn.setAttribute("aria-pressed", on);
+    btn.title = on ? "Remove this item from the compare list" : "Add this item to the compare list";
+    btn.innerHTML = on ? `${uiIcon("check")}Added` : `${uiIcon("compare")}Compare`;
+  };
+  show();
+  btn.addEventListener("click", () => { toggleCmp(id); show(); });
+  bar.prepend(btn);
 }
 
 // Re-point the main/dev toggle links at the CURRENT query (SPA nav changes
@@ -895,17 +922,16 @@ function renderItemSet(set, members, bonuses, currentEntry, linkName = true) {
   </div>`;
 }
 
-// Random-suffix pool for an item, grouped by suffix name with the stat range each
-// rolls and the total drop chance (there's one ItemRandomProperties variant per
-// exact stat roll, e.g. "of the Bear" 7/7, 7/8, 8/8 -> one "of the Bear" row).
-function suffixSection(rows) {
-  if (!rows || !rows.length) return "";
+// Random-suffix pool for an item: one row per suffix name with the stat range it rolls
+// and the total chance (there's one ItemRandomProperties variant per exact stat roll,
+// e.g. "of the Bear" 7/7, 7/8, 8/8 -> one "of the Bear" row). Most likely first.
+function suffixRows(pool) {
   const groups = new Map();
-  for (const r of rows) {
+  for (const r of pool) {
     const st = JSON.parse(r.stats || "{}");
-    const key = r.name || "(+stats)";
-    let g = groups.get(key);
-    if (!g) { g = { chance: 0, stats: {}, best: 0 }; groups.set(key, g); }
+    const name = r.name || "";
+    let g = groups.get(name);
+    if (!g) { g = { name, chance: 0, stats: {}, best: 0 }; groups.set(name, g); }
     g.chance += r.chance || 0;
     // Within one suffix NAME the ids are the stat permutations, not tiers ("of the Bear"
     // = 8/8, 9/8, 8/9, 9/9), so the highest id is that suffix's MAX roll -- the one worth
@@ -913,21 +939,22 @@ function suffixSection(rows) {
     if (r.id > g.best) g.best = r.id;
     for (const k in st) { const c = g.stats[k] || [Infinity, -Infinity]; g.stats[k] = [Math.min(c[0], st[k]), Math.max(c[1], st[k])]; }
   }
-  const lis = [...groups.entries()].sort((a, b) => b[1].chance - a[1].chance).map(([name, g]) => {
-    const statStr = Object.entries(g.stats).map(([k, [mn, mx]]) => `+${mn === mx ? mn : `${mn}–${mx}`} ${esc(GEAR_STAT_LABEL[k] || k)}`).join(", ");
-    // The chat link's bracket text is LITERAL -- the client does not append the suffix to
-    // it -- so the button carries the suffix name as well as the id.
-    const copy = g.best
-      ? ` <button type="button" class="suf-chat" data-ench="${g.best}" data-suf="${esc(name)}"
-           title="Copy an in-game chat link for the best roll of this suffix">\u{1F4AC}</button>`
-      : "";
-    return `<li><span class="suf-name">${esc(name)}</span> <span class="muted suf-stats">${statStr}</span> <span class="suf-chance muted">${g.chance.toFixed(1)}%</span>${copy}</li>`;
-  });
-  return `<div class="item-suffixes">
-    <h2>🎲 Random suffixes</h2>
-    <p class="muted">This item can drop with one of these random suffixes:</p>
-    <ul class="suf-list">${lis.join("")}</ul></div>`;
+  return [...groups.values()].sort((a, b) => b.chance - a.chance);
 }
+const suffixStats = (g) => Object.entries(g.stats)
+  .map(([k, [mn, mx]]) => `+${mn === mx ? mn : `${mn}–${mx}`} ${esc(GEAR_STAT_LABEL[k] || k)}`).join(", ");
+const suffixCols = [
+  // A few rolls add their stats without renaming the item, so there is no suffix to show.
+  { label: "Suffix", cell: (g) => (g.name ? `<span class="suf-name">${esc(g.name)}</span>` : '<span class="muted">(name unchanged)</span>'), value: (g) => g.name },
+  { label: "Stats", cell: suffixStats, value: suffixStats },
+  { label: "Chance", num: true, cell: (g) => pct(g.chance), value: (g) => g.chance },
+  // The chat link's bracket text is LITERAL -- the client does not append the suffix to
+  // it -- so the button carries the suffix name as well as the id.
+  { label: "Chat link", cell: (g) => (g.best
+    ? `<button type="button" class="suf-chat" data-ench="${g.best}" data-suf="${esc(g.name)}" `
+      + `title="Copy an in-game chat link for the best roll of this suffix" aria-label="Copy chat link${g.name ? ` ${esc(g.name)}` : ""}">${uiIcon("chat")}</button>`
+    : ""), value: (g) => g.best },
+];
 
 // "vs. typical Epic ilvl 60–64 Dagger" -- the item-page twin of the NPC Stats tab's
 // peer column. The cohort (same class/subclass/slot/quality/ilvl band) and this item's
@@ -1025,7 +1052,7 @@ async function showItem(id) {
     })
     : null;
   // random suffixes this item can roll ("of the Bear", …)
-  const suffixes = it.rolls_suffix ? await query(Q.Q_ITEM_SUFFIXES, [id]) : [];
+  const sufRows = suffixRows(it.rolls_suffix ? await query(Q.Q_ITEM_SUFFIXES, [id]) : []);
   const srcCsv = srcRows.map((r) => r.source).join(",");
 
   // item set (if this item belongs to one): shown inside the tooltip (in-game style)
@@ -1048,15 +1075,18 @@ async function showItem(id) {
     }
     gatherRows = [...agg.values()].sort((a, b) => b.count - a.count);
   }
-  // Merge the object drop-chance (Q_OBJECT_SOURCE) onto each gather row, and fold in
+  // Merge the object drop-chance and quantity (Q_OBJECT_SOURCE) onto each gather row, and fold in
   // objects that yield the item but have no recorded spawn (one row, blank zone) ->
   // a single "Found in object" tab covering both gathering nodes and chests.
   {
-    const chanceByName = new Map(objects.map((o) => [o.name, o.chance]));
-    for (const g of gatherRows) g.chance = chanceByName.get(g.object) ?? null;
+    const srcByName = new Map(objects.map((o) => [o.name, o]));
+    for (const g of gatherRows) {
+      const o = srcByName.get(g.object);
+      g.chance = o?.chance ?? null; g.mincount = o?.mincount; g.maxcount = o?.maxcount;
+    }
     const gathered = new Set(gatherRows.map((g) => g.object));
     for (const o of objects) {
-      if (!gathered.has(o.name)) gatherRows.push({ object: o.name, entry: o.entry, areaid: 0, zone: "", count: 0, chance: o.chance });
+      if (!gathered.has(o.name)) gatherRows.push({ object: o.name, entry: o.entry, areaid: 0, zone: "", count: 0, chance: o.chance, mincount: o.mincount, maxcount: o.maxcount });
     }
   }
 
@@ -1067,13 +1097,11 @@ async function showItem(id) {
   ]);
   const dchance = (d) => d.drop_chance ?? d.skin_chance ?? d.pick_chance;
   const srcTag = (d) => (d.skin_chance != null ? ' <span class="muted">(skin)</span>' : d.pick_chance != null ? ' <span class="muted">(pickpocket)</span>' : "");
-  // Qty = stack size dropped (blank for the usual single); value sorts by max count.
-  const qtyText = (d) => ((d.maxcount || 0) > 1 ? (d.mincount > 0 && d.mincount < d.maxcount ? `${d.mincount}-${d.maxcount}` : `${d.maxcount}`) : "");
   const droppedCols = [
     { label: "NPC", cell: (d) => npcLink(d.entry, d.name) + srcTag(d), value: (d) => d.name },
     { label: "Level", num: true, cls: "muted", cell: (d) => lvlRange(d), value: (d) => d.level_max || d.level_min || 0 },
     { label: "Location", cls: "muted", cell: (d) => (dropLoc.get(d.entry) || {}).html || "", value: (d) => (dropLoc.get(d.entry) || {}).text || "" },
-    { label: "Qty", num: true, cls: "muted", hideEmpty: true, cell: (d) => qtyText(d), value: (d) => d.maxcount || 0 },
+    qtyCol,
     { label: "Chance", num: true, cell: (d) => pct(dchance(d)), value: (d) => dchance(d) || 0 },
   ];
   // Found-in-object: one row per object × zone (grouped by object) with the spawn
@@ -1083,6 +1111,7 @@ async function showItem(id) {
     // zone link carries &gather=<item> so the zone map opens focused on this node
     { label: "Zone", cell: (r) => (r.areaid ? `<a class="ilink zone" href="?zone=${r.areaid}&gather=${id}">${esc(r.zone)}</a>` : esc(r.zone)), value: (r) => r.zone },
     { label: "Spawns", num: true, cls: "muted", cell: (r) => r.count || "", value: (r) => r.count },
+    qtyCol,
     { label: "Chance", num: true, cell: (r) => (r.chance != null ? pct(r.chance) : ""), value: (r) => r.chance || 0 },
   ];
   const soldCols = [
@@ -1093,15 +1122,15 @@ async function showItem(id) {
     stockCol,
   ];
   const itemChanceCols = [
-    { label: "Item", cell: (c) => itemLink(c.entry, c.name, c.quality, c.icon) + dropQty(c.mincount, c.maxcount), value: (c) => c.name },
+    { label: "Item", cell: (c) => itemLink(c.entry, c.name, c.quality, c.icon), value: (c) => c.name },
+    qtyCol,
     { label: "Chance", num: true, cell: (c) => pct(c.chance), value: (c) => c.chance || 0 },
   ];
-  // Qty = mats per disenchant (issue #144). Always shown, single "1" included: how many
-  // you get is the question this tab answers, unlike a loot list where 1 is the norm.
-  const deQty = (d) => { const lo = d.mincount > 0 ? d.mincount : 1, hi = Math.max(lo, d.maxcount || 0); return lo === hi ? `${lo}` : `${lo}-${hi}`; };
+  // Mats per disenchant (issue #144). Kept even when every row is a 1: how many you get is
+  // the question this tab answers, unlike a loot list where 1 is the norm.
   const disenCols = [
     { label: "Item", cell: (d) => itemLink(d.entry, d.name, d.quality, d.icon), value: (d) => d.name },
-    { label: "Qty", num: true, cell: (d) => deQty(d), value: (d) => d.maxcount || 1 },
+    { ...qtyCol, hideIf: null },
     { label: "Chance", num: true, cell: (d) => pct(d.chance), value: (d) => d.chance || 0 },
   ];
   const questCols = (showQty, showChoice) => [
@@ -1177,6 +1206,7 @@ async function showItem(id) {
     { id: "contains", label: "Contains", ...regTable(itemChanceCols, contains) },
     { id: "contained", label: "Contained in", ...regTable(itemChanceCols, contained) },
     { id: "disen", label: "Disenchants into", ...regTable(disenCols, disen) },
+    { id: "suffixes", label: "Random suffixes", ...regTable(suffixCols, sufRows) },
     { id: "reward", label: "Reward from quest", ...regTable(questCols(false, true), rewQuests) },
     { id: "reqquest", label: "Required for quest", ...regTable(questCols(true, false), reqQuests) },
     { id: "starts", label: "Starts quest", ...regTable(questCols(false, false), starts) },
@@ -1226,30 +1256,32 @@ async function showItem(id) {
     });
   }
 
-  // The way in to the dressing room from an item. Deliberately NOT tied to the 3D tab:
-  // the tab shows the piece on a stock human male, and this is how a visitor puts it on
-  // their own race and gender.
-  const dressLink = (row) => (OWN_ITEM_MODELS && DRESS_SLOT[row.inventory_type] && webglOk()
-    ? `<div class="item-dress"><a class="nav" href="?dressing&${DRESS_SLOT[row.inventory_type]}=${row.entry}">Try it on a character ›</a></div>`
-    : "");
-
-  // quality + item-class subtitle, each a link into the item browser filtered by it
-  // (e.g. "Common · Trade Goods"). Mirrors what the embed tooltip surfaces.
+  // The facts under the tooltip: one labelled row each, and a row only when there is
+  // something to say. What the tooltip already states (slot, level, price) is not repeated.
   const qual = QUALITY[it.quality];
   const clsName = ITEM_CLASS[it.class];
-  const classLine =
-    (qual ? `<a class="nav item-qual" style="color:${qual.color}" href="?browse=items&quality=${it.quality}">${esc(qual.name)}</a>` : "") +
-    (clsName ? `${qual ? ' <span class="dim">·</span> ' : ""}<a class="nav" href="?browse=items&class=${it.class}">${esc(clsName)}</a>` : "");
+  const facts = factCard([
+    // quality + item class, each a link into the item browser filtered by it
+    ["Type", [
+      qual && `<a class="nav item-qual" style="color:${qual.color}" href="?browse=items&quality=${it.quality}">${esc(qual.name)}</a>`,
+      clsName && `<a class="nav" href="?browse=items&class=${it.class}">${esc(clsName)}</a>`,
+    ].filter(Boolean).join(" "), "item-classline"],
+    ["Item level", it.item_level || ""],
+    ["Item ID", it.entry + copyBtn(it.entry, "item ID")],
+    ["Source", sourceTags(srcCsv), "item-sources fact-tags"],
+    ["Suffixes", sufRows.length ? `<button type="button" class="linkbtn" data-opentab="suffixes">${sufRows.length} possible</button>` : ""],
+    // The way in to the dressing room from an item. Deliberately NOT tied to the 3D tab:
+    // the tab shows the piece on a stock human male, and this is how a visitor puts it on
+    // their own race and gender.
+    ["Preview", OWN_ITEM_MODELS && DRESS_SLOT[it.inventory_type] && webglOk()
+      ? `<a class="nav" href="?dressing&${DRESS_SLOT[it.inventory_type]}=${it.entry}">Try it on a character ›</a>` : "", "item-dress"],
+  ]);
 
   app.innerHTML =
     `<div class="item-view">
       <div class="item-main">${renderTooltip(it, { spellMap, linkSpells: true, set: setOpt, mount: mountOpt, sockets })}
-        ${classLine ? `<div class="item-classline">${classLine}</div>` : ""}
-        ${dressLink(it)}
-        <div class="item-meta muted">Item #${it.entry} · iLvl ${it.item_level || "—"}${it.world_drop ? ' · <span class="tagx">World Drop</span>' : ""}${it.rolls_suffix ? ' · <span class="tagx" title="Can drop with a random suffix">🎲 Random suffix</span>' : ""}</div>
-        ${srcCsv ? `<div class="item-sources">${sourceTags(srcCsv)}</div>` : ""}
+        ${facts}
         ${itemPeerCard(peer)}
-        ${suffixSection(suffixes)}
         ${readableText(readablePages)}
       </div>
       <div class="item-rel">${tabs(tabDefs)}</div>
@@ -1257,19 +1289,15 @@ async function showItem(id) {
   mountTables();
   wireTabs();
   if (model3d) mountModelTab(appearance, standalone ? null : it.entry);
-  // Per-suffix chat link. Delegated, so it survives nothing in particular here but keeps
-  // the macro building where `it` (name + quality) already is, instead of stamping ~30
+  wireFactCard();
+  // Per-suffix chat link. Delegated, so it survives the table re-sorting, and it keeps the
+  // macro building where `it` (name + quality) already is, instead of stamping ~30
   // fully-built macros into data- attributes.
-  const sufList = app.querySelector(".item-suffixes");
-  if (sufList) sufList.addEventListener("click", async (e) => {
+  if (sufRows.length) app.querySelector(".item-rel").addEventListener("click", (e) => {
     const b = e.target.closest(".suf-chat");
     if (!b) return;
     const named = { ...it, name: `${it.name} ${b.dataset.suf}`.trim() };
-    const macro = chatMacro("item", it.entry, named, Number(b.dataset.ench));
-    const was = b.textContent;
-    try { await navigator.clipboard.writeText(macro); b.textContent = "✓"; }
-    catch { b.textContent = "✗"; }
-    setTimeout(() => { b.textContent = was; }, 1400);
+    copyFeedback(b, chatMacro("item", it.entry, named, Number(b.dataset.ench)), uiIcon("check"), uiIcon("cross"));
   });
 }
 
@@ -2024,7 +2052,7 @@ async function showCompare(spec) {
   const ids = [...new Set(String(spec).split(":").map(Number).filter(Boolean))].slice(0, 8);
   document.title = "Compare items - Tortoise-WoW DB";
   if (ids.length < 2) {
-    app.innerHTML = `<div class="home"><h1>Compare items</h1><p class="muted">Add two or more items to compare. Use the <b>Compare</b> button when selecting rows in <a class="nav" href="?browse=items">Browse Items</a>, or the ⚖ button on any item page.</p></div>`;
+    app.innerHTML = `<div class="home"><h1>Compare items</h1><p class="muted">Add two or more items to compare. Use the <b>Compare</b> button on any item page, or when selecting rows in <a class="nav" href="?browse=items">Browse Items</a>.</p></div>`;
     return;
   }
   app.innerHTML = `<div class="loading">Loading comparison…</div>`;
@@ -2636,16 +2664,23 @@ async function showNpc(id) {
   }).join(", ");
 
   const lvl = lvlRange(npc) || "??";
-  const bits = [`Level ${lvl}`];
-  if (CREATURE_RANK[npc.rank]) bits.push(CREATURE_RANK[npc.rank]);
-  if (CREATURE_TYPE[npc.type]) bits.push(`<a class="nav" href="?browse=npcs&type=${npc.type}">${CREATURE_TYPE[npc.type]}</a>`);
-  if (npc.tameable) bits.push(`<span class="npc-tame" title="Tameable by hunters">🐾 Tameable${npc.pet_family ? ` · ${petFamilyLink(npc.pet_family, npc.pet_family_name)}${npc.pet_family_custom ? ' <span class="tagx tw-tag" title="Turtle-WoW custom pet family">TW</span>' : ""}` : ""}</span>`);
-  if (npcFaction) bits.push(npcFaction.has_page ? factionLink(npcFaction.id, npcFaction.name) : esc(npcFaction.name));
-  const roles = npcRoles(npc.npc_flags);
   const rankClass = npc.rank === 3 ? "npc-boss" : (npc.rank === 2 || npc.rank === 4) ? "npc-rare" : npc.rank === 1 ? "npc-elite" : "";
+  const facts = factCard([
+    ["Type", CREATURE_TYPE[npc.type] ? `<a class="nav" href="?browse=npcs&type=${npc.type}">${CREATURE_TYPE[npc.type]}</a>` : ""],
+    ["Level", lvl + (CREATURE_RANK[npc.rank] ? ` <span class="${rankClass}">${CREATURE_RANK[npc.rank]}</span>` : "")],
+    ["NPC ID", npc.entry + copyBtn(npc.entry, "NPC ID")],
+    ["Model ID", npc.display_id ? `<span class="model-link" data-display="${npc.display_id}" tabindex="0" title="Hover to preview the 3D model">${npc.display_id}</span>${copyBtn(npc.display_id, "model ID")}` : ""],
+    ["Faction", npcFaction ? (npcFaction.has_page ? factionLink(npcFaction.id, npcFaction.name) : esc(npcFaction.name)) : ""],
+    ["Location", mapHtml || (questZone ? `${zoneLink(questZone.areaid, questZone.name)} <span class="muted">(from quests)</span>` : ""), "npc-loc"],
+    ["Roles", npcRoles(npc.npc_flags).map((r) => `<span class="tagx">${esc(r)}</span>`).join(""), "npc-roles fact-tags"],
+    ["Tameable", !npc.tameable ? "" : !npc.pet_family ? "Yes"
+      : petFamilyLink(npc.pet_family, npc.pet_family_name) + (npc.pet_family_custom ? ' <span class="tagx tw-tag" title="Turtle-WoW custom pet family">TW</span>' : ""), "npc-tame"],
+    ["Mount from", mountSrc.map((m) => itemLink(m.entry, m.name, m.quality, m.icon)).join(", "), "npc-mount"],
+  ]);
 
   const lootCols = [
-    { label: "Item", cell: (d) => itemLink(d.entry, d.name, d.quality, d.icon) + dropQty(d.mincount, d.maxcount), value: (d) => d.name },
+    { label: "Item", cell: (d) => itemLink(d.entry, d.name, d.quality, d.icon), value: (d) => d.name },
+    qtyCol,
     { label: "Chance", num: true, cell: (d) => pct(d.chance), value: (d) => d.chance || 0 },
   ];
   const sellCols = [
@@ -2787,9 +2822,9 @@ async function showNpc(id) {
     ? `<div class="zone-empty muted">No exact spawn coordinates in the current data — this NPC is placed by a script or event; the zone above is inferred from its quests.</div>`
     : "";
 
-  // Static model thumbnail (our render or Wowhead's), shown in the header so the
-  // model is visible without hovering and without pushing the map. Floats right;
-  // click opens the image in a new tab. Removes itself if no thumb exists.
+  // Static model thumbnail (our render or Wowhead's), beside the name so the model is
+  // visible without hovering. Click opens the image in a new tab. Removes itself if no
+  // thumb exists.
   const modelUrl = npc.display_id ? modelThumbUrl(npc.display_id) : null;
   const modelThumb = modelUrl
     ? `<a class="npc-model" href="${modelUrl}" target="_blank" rel="noopener" title="Open model image in a new tab">
@@ -2798,23 +2833,19 @@ async function showNpc(id) {
     : "";
 
   app.innerHTML =
-    `<div class="npc-page">
-      <div class="npc-head">
-        ${modelThumb}
-        <h1 class="${rankClass}">${esc(npc.name)}</h1>
-        ${npc.subname ? `<span class="npc-sub muted">&lt;${esc(npc.subname)}&gt;</span>` : ""}
-        <div class="npc-meta muted">${bits.join(" · ")}
-          ${roles.map((r) => `<span class="tagx">${esc(r)}</span>`).join("")}
-          <span class="dim">· NPC #${npc.entry}</span>${npc.display_id ? `<span class="dim"> · </span><span class="model-link" data-display="${npc.display_id}" tabindex="0" title="Hover to preview the 3D model">Model #${npc.display_id}</span>` : ""}</div>
-        ${mapHtml ? `<div class="npc-meta muted">Location: ${mapHtml}</div>`
-          : questZone ? `<div class="npc-meta muted">Location: ${zoneLink(questZone.areaid, questZone.name)} <span class="dim">(from quests)</span></div>`
-          : ""}
-        ${mountSrc.length ? `<div class="npc-meta muted">Mount summoned by ${mountSrc.map((m) => itemLink(m.entry, m.name, m.quality, m.icon)).join(", ")}</div>` : ""}
+    `<div class="npc-page npc-view${mapZone || questZone ? "" : " no-map"}">
+      <div class="npc-side">
+        <div class="npc-head">
+          ${modelThumb}
+          <div><h1 class="${rankClass}">${esc(npc.name)}</h1>
+            ${npc.subname ? `<div class="npc-sub muted">&lt;${esc(npc.subname)}&gt;</div>` : ""}</div>
+        </div>
+        ${facts}
       </div>
-      ${(mapZone || questZone) ? `<div id="zonemap"></div>` : noMapNote}
-      ${questZoneNote}
-      ${tabs(tabDefs)}
+      ${mapZone || questZone ? `<div class="npc-place"><div id="zonemap"></div>${questZoneNote}</div>` : ""}
+      <div class="npc-rel">${noMapNote}${tabs(tabDefs)}</div>
     </div>`;
+  wireFactCard();
   mountTables();
   wireTabs();
   const drawZone = mapZone || questZone;
@@ -2882,7 +2913,8 @@ async function showObject(id) {
   const activeZone = (fz && (objZones.find((z) => z.zone.areaid === fz) || {}).zone) || (objZones.length ? objZones[0].zone : null);
 
   const lootCols = [
-    { label: "Item", cell: (d) => itemLink(d.entry, d.name, d.quality, d.icon) + dropQty(d.mincount, d.maxcount), value: (d) => d.name },
+    { label: "Item", cell: (d) => itemLink(d.entry, d.name, d.quality, d.icon), value: (d) => d.name },
+    qtyCol,
     { label: "Chance", num: true, cell: (d) => pct(d.chance), value: (d) => d.chance || 0 },
   ];
   const questCols = [
@@ -4018,7 +4050,8 @@ async function showZone(id, gatherItem = null) {
   const shownObjects = new Set();
   const bossCols = [
     { label: "Boss", cell: (r) => npcLink(r.boss, r.boss_name), value: (r) => r.boss_name },
-    { label: "Item", cell: (r) => itemLink(r.entry, r.name, r.quality, r.icon) + dropQty(r.mincount, r.maxcount), value: (r) => r.name },
+    { label: "Item", cell: (r) => itemLink(r.entry, r.name, r.quality, r.icon), value: (r) => r.name },
+    qtyCol,
     { label: "Chance", num: true, cell: (r) => pct(r.chance), value: (r) => r.chance || 0 },
   ];
   const subCols = [
@@ -4447,7 +4480,8 @@ async function showDungeon(id) {
 
   const bossCols = [
     { label: "Boss", cell: (r) => npcLink(r.boss, r.boss_name), value: (r) => r.boss_name },
-    { label: "Item", cell: (r) => itemLink(r.entry, r.name, r.quality, r.icon) + dropQty(r.mincount, r.maxcount), value: (r) => r.name },
+    { label: "Item", cell: (r) => itemLink(r.entry, r.name, r.quality, r.icon), value: (r) => r.name },
+    qtyCol,
     { label: "Chance", num: true, cell: (r) => pct(r.chance), value: (r) => r.chance || 0 },
   ];
   const npcCols = [

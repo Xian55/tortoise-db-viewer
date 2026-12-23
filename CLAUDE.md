@@ -1596,6 +1596,13 @@ changes, then `bun scripts/publish-assets.mjs` to push the new tiles.
   each recipe's name). Pass `{groupable, group, pageSize, sort, dir, onState}` to
   `createTable`. Browse persists sort/group in the URL via `onState` +
   `replaceState`.
+- **How many drop at once is always `main.js` `qtyCol`**: a sortable Qty column right before
+  Chance, a number on every row, gone only where the whole table is ones (`hideIf`).
+  Never a "×2" glued to the item name, which cannot be sorted.
+- **An item's or NPC's facts are one card** (`main.js` `factCard`): a labelled row per fact,
+  skipped when empty, never repeating the tooltip, then `.fact-actions`, the one bar holding
+  every action. A new fact is a row in `facts`; a new action goes in the bar; an id gets a
+  `copyBtn`. Icons on action buttons come from `render.js` `uiIcon`, not emoji.
 - Item names render via `itemLink(entry, name, quality, icon)` so they get the
   quality color, lazy icon, and hover tooltip. Icons come from the DB join
   (`item_display_info`), served from `render-us.worldofwarcraft.com/icons/56/` —

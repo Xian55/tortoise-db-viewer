@@ -7,7 +7,7 @@
 // Wowhead would happily 404, and on a TBC dataset a TurtleDB link would answer about
 // a different game entirely. Hence the two rules below (`turtle`, and the custom flag).
 import { CORE, EXPANSION } from "./config.js";
-import { esc, qualityColor } from "./render.js";
+import { esc, qualityColor, uiIcon } from "./render.js";
 
 // Wowhead serves a separate database per expansion under a branch segment. Same value
 // as config's WEBTHUMB_BRANCH today, deliberately not imported from it: that constant
@@ -93,7 +93,7 @@ export function externalMenuHtml(kind, id, custom = false) {
          <span class="xt-name">${esc(l.label)}</span><span class="xt-host">${esc(l.reason)}</span></span>`).join("");
   return `<div class="xt-wrap">
     <button type="button" class="share-btn xt-btn" aria-haspopup="true" aria-expanded="false"
-      title="Open this ${esc(kind)} on another WoW database">🌐 Open in ▾</button>
+      title="Open this ${esc(kind)} on another WoW database">${uiIcon("open")}Open in<span class="btn-more"> ▾</span></button>
     <div class="xt-menu" role="menu" hidden>${rows}</div>
   </div>`;
 }
@@ -153,21 +153,31 @@ export function chatMacro(kind, id, row, suffix = 0) {
   return out;
 }
 
+// Copy `text` and say so on the button itself, then put the button back. The original
+// markup is remembered across a second click: reading it again mid-feedback would restore
+// the "Copied" instead, for good. The width is held meanwhile, so the neighbours stay put.
+const copying = new WeakMap();
+export async function copyFeedback(btn, text, done = "Copied", failed = "Failed") {
+  const before = copying.get(btn) || { html: btn.innerHTML };
+  copying.set(btn, before);
+  let ok = true;
+  try { await navigator.clipboard.writeText(text); } catch { ok = false; }
+  clearTimeout(before.timer);
+  btn.style.minWidth = `${btn.getBoundingClientRect().width}px`;
+  btn.innerHTML = ok ? done : failed;
+  before.timer = setTimeout(() => { btn.innerHTML = before.html; btn.style.minWidth = ""; copying.delete(btn); }, 1600);
+}
+
 // Copies on click, same affordance as the Share button. The macro rides in data-macro
 // rather than a closure so there is ONE copy of it -- the clipboard is permission-gated
 // in headless Chrome, so that attribute is also the only way to assert the exact string
 // in the smoke suite.
 export function chatButtonHtml(macro) {
   return `<button type="button" class="share-btn xt-chat" data-macro="${esc(macro)}"
-    title="Copy a /script macro that prints this as a clickable in-game chat link">\u{1F4AC} Chat link</button>`;
+    title="Copy a /script macro that prints this as a clickable in-game chat link">${uiIcon("chat")}Chat<span class="btn-more"> link</span></button>`;
 }
 export function wireChatButton(btn) {
-  btn.addEventListener("click", async () => {
-    const was = btn.textContent;
-    try { await navigator.clipboard.writeText(btn.dataset.macro); btn.textContent = "✓ Macro copied"; }
-    catch { btn.textContent = "Copy failed"; }
-    setTimeout(() => { btn.textContent = was; }, 1600);
-  });
+  btn.addEventListener("click", () => copyFeedback(btn, btn.dataset.macro));
 }
 
 // Click to open, click-away / Escape to close, one open at a time.
