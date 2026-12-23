@@ -10,6 +10,7 @@ import { query, queryOne } from "./db.js";
 import * as Q from "./queries.js";
 import { npcLink, petFamilyLink, iconImg, zoneLink, esc, resolveSpellText } from "./render.js";
 import { createTable } from "./table.js";
+import { entityPage, copyBtn, many } from "./entity.js";
 import { CREATURE_RANK } from "./constants.js";
 
 // ability page path -> ?petability=<key> (Petopia-style per-rank "who to tame" view)
@@ -196,18 +197,17 @@ export async function showPetAbility(key) {
   const fams = members.filter((m) => m.ability_key === key);
   const universal = fams.length >= UNIVERSAL_MIN;
 
-  app.innerHTML = `<div class="pet-ability">
-    <div class="pet-fam-header">
-      ${iconImg(a.icon || "inv_misc_questionmark", "pet-fam-hero-icon")}
-      <div>
-        <h1>${esc(a.name)}</h1>
-        <div class="pet-fam-sub muted">${a.active ? "Active" : "Passive"} pet ability · ${ranks.length} rank${ranks.length === 1 ? "" : "s"}</div>
-      </div>
-    </div>
-    ${fams.length ? `<p class="muted pet-learnedby">Can be learned by: ${fams.map((f) => petFamilyLink(f.id, f.name) + twTag(f.custom)).join(", ")}</p>` : ""}
-    ${universal ? `<p class="muted pet-universal-note">Learned by taming <b>any</b> beast of these families — no specific pet needed; the rank scales with your pet's level.</p>` : ""}
-    <div class="pet-rank-secs">${rankSectionsHtml(a.name, ranks, universal ? [] : tames, !universal)}</div>
-  </div>`;
+  app.innerHTML = entityPage({
+    cls: "pet-ability", icon: iconImg(a.icon || "inv_misc_questionmark", "icon-hero"),
+    title: esc(a.name), sub: `<a class="nav" href="?pets">Hunter pets ›</a>`,
+    facts: [
+      ["Type", `${a.active ? "Active" : "Passive"} pet ability`],
+      ["Ranks", `${ranks.length}`],
+      ["Learned by", fams.map((f) => petFamilyLink(f.id, f.name) + twTag(f.custom)).join(", "), "pet-learnedby"],
+    ],
+    below: `${universal ? `<p class="muted pet-universal-note">Learned by taming <b>any</b> beast of these families — no specific pet needed; the rank scales with your pet's level.</p>` : ""}
+      <div class="pet-rank-secs">${rankSectionsHtml(a.name, ranks, universal ? [] : tames, !universal)}</div>`,
+  });
 }
 
 // ---- detail: ?petfamily=<id> ----
@@ -233,34 +233,28 @@ export async function showPetFamily(id) {
   const active = abilities.filter((a) => a.active);
   const passive = abilities.filter((a) => !a.active);
 
-  app.innerHTML = `<div class="pet-family">
-    <div class="pet-fam-header">
-      ${iconImg(fam.icon || "ability_hunter_beasttaming", "pet-fam-hero-icon")}
-      <div>
-        <h1>${esc(fam.name)}${twTag(fam.custom)}</h1>
-        <div class="pet-fam-sub muted">
-          ${fam.role ? `<span>${esc(fam.role)}</span> · ` : ""}
-          <span>${fam.npc_count} tameable creature${fam.npc_count === 1 ? "" : "s"}</span>
-          ${fam.diet ? ` · Diet:` : ""}
-        </div>
-        <div class="pet-diet">${dietPills(fam.diet, true)}</div>
-      </div>
-    </div>
-
-    <section class="pet-panel">
+  app.innerHTML = entityPage({
+    cls: "pet-family", icon: iconImg(fam.icon || "ability_hunter_beasttaming", "icon-hero"),
+    title: `${esc(fam.name)}${twTag(fam.custom)}`, sub: `<a class="nav" href="?pets">Hunter pets ›</a>`,
+    facts: [
+      ["Type", fam.role && esc(fam.role)],
+      ["Family ID", fam.id + copyBtn(fam.id, "family ID")],
+      ["Diet", dietPills(fam.diet, true), "pet-diet"],
+      ["Tameable", many(fam.npc_count, "creature")],
+    ],
+    beside: `<section class="pet-panel">
       <h2>Trainable Abilities <a class="pet-compare-link nav" href="?pets" title="Compare stat focus across all families">compare families ›</a></h2>
       <p class="muted pet-note">Each rank chip shows the <b>pet level to tame for it</b> — a fresh pet comes with
         the highest rank its level allows. Tame a ${esc(fam.name)} of that level (see “Where to Tame” below)
         to get the rank. Hover a chip for details; click for the spell.</p>
       ${active.length ? `<div class="pet-abil-group"><h3>Active</h3><div class="pet-abil-rows">${active.map(abilRow).join("")}</div></div>` : ""}
       ${passive.length ? `<div class="pet-abil-group"><h3>Passive</h3><div class="pet-abil-rows">${passive.map(abilRow).join("")}</div></div>` : ""}
-    </section>
-
-    <section class="pet-panel">
+    </section>`,
+    below: `<section class="pet-panel">
       <h2>Where to Tame <span class="muted">(${npcs.length})</span></h2>
       <div id="pet-npc-table"></div>
-    </section>
-  </div>`;
+    </section>`,
+  });
 
   createTable(document.getElementById("pet-npc-table"), {
     columns: [

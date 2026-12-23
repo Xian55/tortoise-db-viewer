@@ -72,7 +72,7 @@ async function testNpcFacts(id, labels, hasMap) {
   await page.waitForSelector(".fact-actions .xt-wrap", { timeout: T });
   const r = await readFactCard();
   const box = (sel) => page.$eval(sel, (e) => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; });
-  const [head, facts, tables, view] = [await box(".npc-head"), await box(".fact-card"), await box(".npc-rel"), await box(".npc-view")];
+  const [head, facts, tables, view] = [await box(".npc-head"), await box(".fact-card"), await box(".ent-below"), await box(".ent-view")];
   const beside = hasMap ? await box("#zonemap") : facts;
   const placed = beside.l > head.r && Math.abs(beside.t - head.t) < 2 && Math.abs(beside.r - view.r) < 2
     && tables.t > Math.max(facts.b, beside.b) && tables.l === view.l && tables.r === view.r;

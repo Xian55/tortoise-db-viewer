@@ -170,8 +170,8 @@ async function testIcons() {
 // Icon detail: the items (and/or spells) that use a given icon basename.
 async function testIcon(name, expectItem) {
   await nav(`?icon=${encodeURIComponent(name)}`);
-  await page.waitForSelector(".icon-page .icon-head h1", { timeout: T });
-  const title = await page.$eval(".icon-page .icon-head h1", (e) => e.textContent);
+  await page.waitForSelector(".icon-page .npc-head h1", { timeout: T });
+  const title = await page.$eval(".icon-page .npc-head h1", (e) => e.textContent);
   await page.waitForSelector(".icon-page .tabpane:not(.hidden) td a.ilink", { timeout: 20000 }).catch(() => {});
   const items = await page.$$eval(".icon-page .tabpane:not(.hidden) td a.ilink", (a) => a.map((x) => x.textContent.trim()));
   console.log(`icon ${name}: title="${title}" items=${items.slice(0, 3).join(",")}`);

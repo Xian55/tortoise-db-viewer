@@ -302,20 +302,20 @@ smoke("zone 12 Elwynn", () => testZone(12, "Elwynn"));
 smoke("zone 5561 Balor", () => testZone(5561, "Balor"));
 smoke("zone object-link 400", () => testZoneObjectLink(400));
 smoke("zone dot-menu 12", () => testZoneDotMenu(12));
-// Zone profile strip (zoneStatsCard <- build-db zone_stats): counts + level spread
-// above the map, plus the continent rank line. Silithus (1377) is a top-quest
-// Kalimdor zone, so it also gets the outlier headline.
+// Zone profile (zoneProfile <- build-db zone_stats): counts, level spread and continent rank
+// as rows of the fact card. Silithus (1377) is a top-quest Kalimdor zone, so it also gets the
+// outlier headline.
+const PROFILE_ROWS = ["Mob levels", "Elites", "Rares", "Gathering", "Rank"];
+const zoneFacts = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".zone-page .fact")]
+  .map((f) => [f.querySelector("dt").textContent, f.querySelector("dd").textContent.replace(/\s+/g, " ").trim()])));
 async function testZoneStats(id, wantLabels, wantHeadline) {
   await nav(`?zone=${id}`);
-  await page.waitForSelector(".zone-page .zone-stats .zs", { timeout: T });
-  const labels = await page.$$eval(".zone-stats .zs span", (e) => e.map((x) => x.textContent.replace(/\s+/g, " ").trim()));
-  const values = await page.$$eval(".zone-stats .zs b", (e) => e.map((x) => x.textContent.trim()));
-  const rank = await page.$eval(".zone-stats .zs-rank", (e) => e.textContent.replace(/\s+/g, " ").trim()).catch(() => "");
-  const trivia = await page.$eval(".zone-stats .trivia", (e) => e.textContent.replace(/\s+/g, " ").trim()).catch(() => "");
-  const missing = wantLabels.filter((l) => !labels.some((x) => x.startsWith(l)));
-  console.log(`zone-stats ${id}: values=[${values.join(",")}] labels=[${labels.join(",")}] rank="${rank}" trivia="${trivia}" missing=[${missing.join(",")}]`);
-  return !missing.length && values.every((v) => v.length)
-    && /of \d+ \w[\w ]+ zones\.$/.test(rank)
+  await page.waitForSelector(".zone-page .fact-card", { timeout: T });
+  const facts = await zoneFacts();
+  const trivia = await page.$eval(".ent-side .trivia", (e) => e.textContent.replace(/\s+/g, " ").trim()).catch(() => "");
+  const missing = wantLabels.filter((l) => !facts[l]);
+  console.log(`zone-stats ${id}: ${JSON.stringify(facts)} trivia="${trivia}" missing=[${missing.join(",")}]`);
+  return !missing.length && / of \d+ zones$/.test(facts.Rank) && /^\d+(-\d+)? \(median \d+\)$/.test(facts["Mob levels"])
     && (!wantHeadline || /% of .+ zones — ×[\d.]+ the median\.$/.test(trivia));
 }
 
@@ -323,10 +323,85 @@ async function testZoneStats(id, wantLabels, wantHeadline) {
 // quests than Stranglethorn is not a fact about the dungeon).
 async function testZoneStatsInstance(id) {
   await nav(`?zone=${id}`);
-  await page.waitForSelector(".zone-page .npc-head h1", { timeout: T });
-  const cards = await page.$$eval(".zone-page .zone-stats", (e) => e.length).catch(() => 0);
-  console.log(`zone-stats-instance ${id}: cards=${cards}`);
-  return cards === 0;
+  await page.waitForSelector(".zone-page .fact-card", { timeout: T });
+  const facts = await zoneFacts();
+  console.log(`zone-stats-instance ${id}: ${JSON.stringify(facts)}`);
+  return facts["Zone ID"] === String(id) && !PROFILE_ROWS.some((l) => facts[l]) && !(await page.$(".ent-side .trivia"));
+}
+
+// The map beside the card is shorter than the page: the whole parchment must fit in it, and
+// the layer panel with every group open must scroll inside it instead of running out of it.
+async function testZoneMapFits(id) {
+  await nav(`?zone=${id}`);
+  await page.waitForSelector("#zonemap .leaflet-image-layer", { timeout: T });
+  await page.evaluate(() => document.querySelectorAll("#zonemap .wm-group.collapsed .wm-group-head").forEach((h) => h.click()));
+  const r = await page.evaluate(() => {
+    const box = (s) => document.querySelector(s).getBoundingClientRect();
+    const [map, art, panel] = [box("#zonemap"), box("#zonemap .leaflet-image-layer"), box("#zonemap .wm-panel")];
+    const list = document.querySelector("#zonemap .wm-panel-body");
+    return {
+      art: art.left >= map.left - 1 && art.right <= map.right + 1 && art.top >= map.top - 1 && art.bottom <= map.bottom + 1,
+      panel: panel.bottom <= map.bottom, scrolls: list.scrollHeight > list.clientHeight,
+    };
+  });
+  console.log(`zone-map-fits ${id}: ${JSON.stringify(r)}`);
+  return r.art && r.panel && r.scrolls;
+}
+
+// The two size buttons. Whatever the pane's size, the whole parchment is the furthest out and
+// fits exactly; going back gives the page back as it was.
+const mapBox = () => page.evaluate(() => {
+  const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; };
+  const map = r("#zonemap"), art = r("#zonemap .leaflet-image-layer");
+  const middle = (b) => [b.x + b.w / 2, b.y + b.h / 2];
+  return { map, art, view: r(".ent-view"), button: r(".wm-wide"),
+    fits: Math.abs(Math.min((map.w - 2) / art.w, (map.h - 2) / art.h) - 1) < 0.01 && middle(map).every((m, i) => Math.abs(m - middle(art)[i]) < 3) };
+});
+const same = (a, b) => ["x", "w", "h"].every((k) => Math.abs(a[k] - b[k]) < 1);
+async function testMapWide(id) {
+  await nav(`?zone=${id}`);
+  await page.waitForSelector("#zonemap .leaflet-image-layer", { timeout: T });
+  const before = await waitStable(mapBox);
+  await page.click("#zonemap .wm-wide");
+  const wide = await waitStable(mapBox);
+  await nav("?object=1731");   // the choice holds on the next page
+  await page.waitForSelector("#zonemap .leaflet-image-layer", { timeout: T });
+  const next = await waitStable(mapBox);
+  await nav(`?zone=${id}`);
+  await page.waitForSelector("#zonemap .leaflet-image-layer", { timeout: T });
+  await waitStable(mapBox);
+  await page.click("#zonemap .wm-wide");
+  const after = await waitStable(mapBox);
+  console.log(`map-wide ${id}: ${JSON.stringify({ before, wide, next, after })}`);
+  return before.fits && before.map.w < before.view.w - 300 && Math.abs(wide.button.y - before.button.y) < 2
+    && [wide, next].every((s) => Math.abs(s.map.w - s.view.w) < 1) && wide.fits && wide.art.w > before.art.w * 1.3
+    && after.fits && same(after.map, before.map) && same(after.art, before.art);
+}
+// A map zoomed in on something keeps it in its place; the copy menu works in full screen too.
+async function testMapFullscreen(npc) {
+  await nav(`?npc=${npc}`);
+  await page.waitForSelector("#zonemap .leaflet-marker-icon", { timeout: T });
+  const sample = () => page.evaluate(() => {
+    const m = document.querySelector("#zonemap").getBoundingClientRect(), k = document.querySelector("#zonemap .leaflet-marker-icon").getBoundingClientRect();
+    return { w: m.width, h: m.height, full: !!document.fullscreenElement, px: k.left + k.width / 2, py: k.top + k.height / 2,
+      at: [(k.left + k.width / 2 - m.left) / m.width, (k.top + k.height / 2 - m.top) / m.height] };
+  });
+  const before = await waitStable(sample);
+  await page.click("#zonemap .wm-full");
+  await page.waitForFunction(() => document.querySelector(".wm-full").getAttribute("aria-pressed") === "true", { timeout: T });
+  const full = await waitStable(sample);
+  const screen = await page.evaluate(() => [innerWidth, innerHeight]);
+  await page.mouse.click(full.px, full.py, { button: "right" });
+  const menu = await page.evaluate(() => !!document.querySelector("#zonemap .map-ctx")?.checkVisibility());
+  await page.click(".map-ctx .map-ctx-i");
+  const copied = await page.evaluate(() => window.__copied);
+  await page.click("#zonemap .wm-full");
+  await page.waitForFunction(() => !document.fullscreenElement, { timeout: T });
+  const after = await waitStable(sample);
+  console.log(`map-full ${npc}: ${JSON.stringify({ before, full, screen, menu, copied, after })}`);
+  return full.w === screen[0] && full.h === screen[1] && full.w > before.w && full.at.every((v, i) => Math.abs(v - before.at[i]) < 0.05)
+    && menu && /^\d+\.\d \d+\.\d$/.test(copied || "")
+    && ["w", "h", "px", "py"].every((k) => Math.abs(after[k] - before[k]) < 1.5) && page.url().includes(`npc=${npc}`);
 }
 
 // Subzone page: the PARENT's parchment, breadcrumbed back to it, tabs over the
@@ -336,7 +411,7 @@ async function testSubzone(id, expectName, parentZone) {
   await page.waitForSelector(".zone-page .npc-head h1", { timeout: T });
   const name = await page.$eval(".zone-page .npc-head h1", (e) => e.textContent);
   await page.waitForSelector("#zonemap .leaflet-image-layer", { timeout: T });
-  const crumb = (await page.$(`.zone-page .npc-meta a.ilink.zone[href*="zone=${parentZone}"]`)) !== null;
+  const crumb = (await page.$(`.zone-page .fact-card a.ilink.zone[href*="zone=${parentZone}"]`)) !== null;
   const tabList = await page.$$eval(".zone-page .tabbar .tab", (e) => e.map((t) => t.textContent.replace(/\s+/g, " ").trim()));
   const rows = await page.$$eval(".zone-page .tabpane:not(.hidden) table tbody tr", (r) => r.length);
   console.log(`subzone ${id}: name="${name}" parentCrumb=${crumb} tabs=[${tabList.join(", ")}] firstPaneRows=${rows}`);
@@ -402,9 +477,12 @@ smoke("worldmap", () => testWorldMap());
 smoke("worldmap state", () => testWorldMapState());
 smoke("browse zones", () => testBrowse("zones", "", "Continent"));
 smoke("browse zones cont=0", () => testBrowse("zones", "&cont=0", "Zone"));
-smoke("zone stats 1377 Silithus", () => testZoneStats(1377, ["mob spawns", "mob levels", "quests", "gather nodes"], true));
-smoke("zone stats 46 Burning Steppes", () => testZoneStats(46, ["mob spawns", "elite spawns", "rare mobs"], false));
+smoke("zone stats 1377 Silithus", () => testZoneStats(1377, ["Spawns", "Quests", "Gathering", "Bosses"], true));
+smoke("zone stats 46 Burning Steppes", () => testZoneStats(46, ["Spawns", "Elites", "Rares"], false));
 smoke("zone stats none 1581 instance", () => testZoneStatsInstance(1581));
+smoke("zone map fits 12", () => testZoneMapFits(12));
+smoke("zone map full width 12", () => testMapWide(12));
+smoke("npc map full screen 2376", () => testMapFullscreen(2376));
 smoke("subzone 9 Northshire Valley", () => testSubzone(9, "Northshire Valley", 12));
 smoke("zone subzones tab 12", () => testZoneSubzonesTab(12, 5));
 smoke("zone subzone focus 12->9", () => testZoneSubzoneFocus(12, 9));

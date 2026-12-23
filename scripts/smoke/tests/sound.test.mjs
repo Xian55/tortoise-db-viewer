@@ -433,7 +433,7 @@ async function testSoundDetail() {
   await page.waitForSelector('.tabpane[data-pane="zones"] table tbody tr', { timeout: T });
   const info = await page.evaluate(() => ({
     title: document.querySelector(".sound-page h1")?.textContent.trim(),
-    meta: document.querySelector(".sound-page .npc-meta")?.textContent.replace(/\s+/g, " ").trim(),
+    meta: document.querySelector(".sound-page .fact-card dl")?.textContent.replace(/\s+/g, " ").trim(),
     files: [...document.querySelectorAll(".snd-path")].map((e) => e.textContent.trim()),
     player: !!document.querySelector(".sound-player .snd-play"),
     zones: document.querySelectorAll('.tabpane[data-pane="zones"] table tbody tr').length,

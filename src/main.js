@@ -3,6 +3,7 @@ import { query, queryOne, preconnect, getMeta, caps } from "./db.js";
 import * as Q from "./queries.js";
 import { qualityColor, renderTooltip, tabs, itemLink, npcLink, dungeonLink, questLink, factionLink, zoneLink, subzoneLink, spellLink, petFamilyLink, objectLink, spellTooltip, spellCost, resolveSpellText, moneyHtml, iconImg, iconGridImg, sourceTags, uiIcon, teamBadge, teamLabel, pct, esc, setIconAtlas, setModelThumbs, modelThumbUrl, readableText, craftBand, craftSkill, craftSkillCell } from "./render.js";
 import { createTable } from "./table.js";
+import { entityPage, factCard, copyBtn, tabLink, many } from "./entity.js";
 import { CREATURE_TYPE, CREATURE_RANK, PROFESSION_LABEL, QUEST_TYPE, REP_STANDING, REP_TO_STANDING, REP_EXALTED, repStandingReached, CONTINENT, GAMEOBJECT_TYPE, INV_TYPE, QUALITY, ITEM_CLASS, questZoneLabel, classRestrictions, setClassMask, raceRestrictions, questFaction, npcRoles, DMG_SCHOOL, RESISTANCES, SPELL_SCHOOL, POWER_TYPE, SPELL_DISPEL, SPELL_MECHANIC, SPELL_EFFECT, SPELL_AURA, SPELL_FLAGS, GEAR_STAT_LABEL, GEAR_CRITERIA, MAX_SKILL, skinningReq } from "./constants.js";
 import { showBrowse } from "./browse.js";
 import { selbarHtml, updateSelbar, wireSelbar } from "./selbar.js";
@@ -146,6 +147,11 @@ const qtyCol = {
   value: (d) => qtyHi(d) + qtyLo(d) / 1e4,           // by the most you can get, then the least
   hideIf: (rows) => rows.every((d) => qtyHi(d) === 1),
 };
+// The same for a plain `count`: quest items, reagents, kills. Shown and hidden by one rule.
+const countCol = (label = "Qty") => ({
+  label, num: true, cell: (r) => `${r.count || 1}`, value: (r) => r.count || 1,
+  hideIf: (rows) => rows.every((r) => (r.count || 1) === 1),
+});
 const stockCol = { label: "Stock", num: true, cls: "muted", cell: stockCell, value: (s) => (s.maxcount > 0 ? s.maxcount : Infinity) };
 
 // ---- sortable-table registry (mounted after innerHTML) ----
@@ -523,47 +529,39 @@ const SHARE_PREFIX = { item: "i", npc: "n", quest: "q", spell: "s", object: "o",
 // Entities exposed by the public JSON API (scripts/build-api.mjs emits i/n/q/s).
 // Drives the "{ } JSON" button next to Share.
 const API_PREFIX = { item: "i", npc: "n", quest: "q", spell: "s" };
-// The fact card of an item or NPC page: one labelled row per [label, html, class], rows with
-// nothing to say left out, then a bar for the actions (filled by the add…Button functions).
-const factCard = (facts) => `<div class="fact-card"><dl>${facts.filter(([, html]) => html)
-  .map(([label, html, cls]) => `<div class="fact"><dt>${label}</dt><dd${cls ? ` class="${cls}"` : ""}>${html}</dd></div>`).join("")
-}</dl><div class="fact-actions"></div></div>`;
-// An id is there to be pasted somewhere, so it comes with its own copy button.
-const copyBtn = (value, what) => `<button type="button" class="fact-copy" data-copy="${esc(String(value))}" title="Copy the ${what}" aria-label="Copy the ${what}">${uiIcon("copy")}</button>`;
-function wireFactCard() {
-  app.querySelectorAll(".fact-copy").forEach((b) => b.addEventListener("click", () =>
-    copyFeedback(b, b.dataset.copy, uiIcon("check"), uiIcon("cross"))));
+// Kinds with neither: their Share button copies the plain page address.
+const PLAIN_SHARE = ["subzone", "dungeon", "sound", "icon", "petfamily", "petability"];
+// The entity on screen, as [param, id].
+function currentEntity() {
+  const params = new URLSearchParams(location.search);
+  const param = [...Object.keys(SHARE_PREFIX), ...PLAIN_SHARE].find((k) => params.get(k));
+  return param ? [param, params.get(param)] : [];
 }
-// That bar: Compare · Share · Open in · Chat · JSON, as far as the entity has them. null on
-// the pages that string the same buttons after their heading.
+// The bar in its fact card: Compare · Share · Open in · Chat · JSON, as far as it has them.
+// null on every other page, a browse page filtered by ?faction= or ?zone= included.
 const actionBar = () => app.querySelector(".fact-actions");
 function addShareButton() {
-  const params = new URLSearchParams(location.search);
-  let param = null, id = null;
-  for (const k in SHARE_PREFIX) { const v = params.get(k); if (v) { param = k; id = v; break; } }
-  if (!id) return;
-  // A fact card has a bar of its own for these; elsewhere they follow the page heading
-  // (or the meta line, on the spell page, whose name is in a tooltip card, not an <h1>).
+  const [param, id] = currentEntity();
   const bar = actionBar();
-  const anchor = bar || app.querySelector("h1, .spell-sub");
-  if (!anchor || app.querySelector(".share-btn")) return;
+  if (!id || !bar || bar.querySelector(".share-btn")) return;
   // Unfurl-capable share link (see OG_BASE / HAS_OG_API). Falls back to the plain app
   // URL when no OG origin is configured (a fork without the Worker) or when this dataset
   // has no unfurl coverage -- the fallback is built from location.pathname, NOT
   // BASE_URL, so it keeps the dataset directory (/tbc/cmangos/) instead of silently
   // sending the recipient to main's copy of a different item.
-  const url = OG_BASE && HAS_OG_API
+  const rich = OG_BASE && HAS_OG_API && SHARE_PREFIX[param];
+  const url = rich
     ? `${OG_BASE}/${SHARE_PREFIX[param]}/${id}`
-    : `${location.origin}${location.pathname}?${param}=${id}`;
+    : `${location.origin}${location.pathname}?${param}=${encodeURIComponent(id)}`;
   const btn = document.createElement("button");
   btn.type = "button";
   btn.className = "share-btn";
-  btn.title = HAS_OG_API
+  btn.title = rich
     ? "Copy a link that shows a rich preview in Discord, Twitter, etc."
     : "Copy a link to this page";
   btn.innerHTML = `${uiIcon("share")}Share`;
   btn.addEventListener("click", () => copyFeedback(btn, url));
-  if (bar) bar.append(btn); else anchor.insertAdjacentElement("afterend", btn);
+  bar.append(btn);
   // "JSON" — open the entity's rich JSON API endpoint (item/npc/quest/spell
   // only): the same data the page shows. Cross-origin / not .nav|.ilink, so the SPA
   // interceptor leaves it; opens in a new tab.
@@ -583,17 +581,10 @@ function addShareButton() {
 // Kept OUT of addShareButton and run separately because it is async (it looks up the
 // Turtle-custom flag) and Share must not wait on a DB round-trip to appear.
 async function addExternalMenu() {
-  const params = new URLSearchParams(location.search);
-  let param = null, id = null;
-  for (const k in SHARE_PREFIX) { const v = params.get(k); if (v) { param = k; id = v; break; } }
-  if (!id) return;
-  // After the LAST existing button, so the row reads Share · JSON · Open in rather than
-  // the menu wedging itself between Share and JSON.
-  // (In a fact card's bar JSON stays last instead: it is the one few visitors want.)
-  const bar = actionBar();
-  const btns = app.querySelectorAll(".share-btn:not(.xt-btn)");
-  const anchor = (bar && bar.querySelector(".share-btn:not(.json-btn)")) || btns[btns.length - 1] || app.querySelector("h1, .spell-sub");
-  if (!anchor || app.querySelector(".xt-wrap")) return;
+  const [param, id] = currentEntity();
+  // Right after Share: JSON stays last, it is the one few visitors want.
+  const anchor = actionBar()?.querySelector(".share-btn");
+  if (!id || !anchor || app.querySelector(".xt-wrap")) return;
   // One row: the display name (for the chat macro) and the Turtle-custom flag. Only
   // items/creatures/quests carry the flag; the rest are offered everywhere rather than
   // greyed on an id-range guess. A DB without the column just answers null.
@@ -602,7 +593,7 @@ async function addExternalMenu() {
   const custom = !!(row && row.custom);
   // The route may have changed while that query was in flight (fast clicking) -- adding
   // the buttons then would attach the previous entity's links to the new page.
-  if (new URLSearchParams(location.search).get(param) !== id || app.querySelector(".xt-wrap")) return;
+  if (!anchor.isConnected || app.querySelector(".xt-wrap")) return;
   const menu = externalMenuHtml(param, id, custom);
   if (menu) {
     anchor.insertAdjacentHTML("afterend", menu);
@@ -682,7 +673,7 @@ function syncDsToggle() {
   }
 }
 
-// route() then drop the Share + compare buttons onto the rendered detail page.
+// route() then fill the action bar of the rendered entity page.
 function renderRoute() {
   syncDsToggle(); // reflect the new URL immediately -- location.search is already
                   // updated, so don't wait for a slow async render to finish
@@ -901,25 +892,17 @@ async function showSearch(term) {
   }
 }
 
-// Item-set panel: name (links the set page), members (current item bolded), and
-// the set-bonus lines (threshold + the bonus spell's resolved description).
-function renderItemSet(set, members, bonuses, currentEntry, linkName = true) {
-  if (!set || !members.length) return "";
-  const head = linkName ? `<a class="ilink" href="?itemset=${set.id}">${esc(set.name)}</a>` : esc(set.name);
-  const mem = members.map((m) => `<div class="set-member">${m.entry === currentEntry ? `<b>${esc(m.name)}</b>` : itemLink(m.entry, m.name, m.quality, m.icon)}</div>`).join("");
+// What makes up an item set: its members and the set-bonus lines (threshold + the bonus
+// spell's resolved description).
+function renderItemSet(members, bonuses) {
+  if (!members.length) return "";
+  const mem = members.map((m) => `<div class="set-member">${itemLink(m.entry, m.name, m.quality, m.icon)}</div>`).join("");
   const bon = bonuses.map((b) => {
     const txt = b.description ? resolveSpellText(b.description, b) : (b.spell_name || "");
     const body = b.spell ? `<a class="ilink set-bonus-link" href="?spell=${b.spell}">${esc(txt)}</a>` : `<span class="set-bonus-link">${esc(txt)}</span>`;
     return `<div class="set-bonus"><span class="set-thr">${b.threshold} pieces:</span> ${body}</div>`;
   }).join("");
-  const setCls = classRestrictions(setClassMask(members));
-  const clsLine = setCls ? `<div class="set-class dim">Classes: ${esc(setCls.join(", "))}</div>` : "";
-  return `<div class="panel item-set">
-    <div class="set-name">${head} <span class="dim">(${members.length} pieces)</span></div>
-    ${clsLine}
-    <div class="set-members">${mem}</div>
-    ${bon}
-  </div>`;
+  return `<div class="panel item-set"><div class="set-members">${mem}</div>${bon}</div>`;
 }
 
 // Random-suffix pool for an item: one row per suffix name with the stat range it rolls
@@ -1269,7 +1252,7 @@ async function showItem(id) {
     ["Item level", it.item_level || ""],
     ["Item ID", it.entry + copyBtn(it.entry, "item ID")],
     ["Source", sourceTags(srcCsv), "item-sources fact-tags"],
-    ["Suffixes", sufRows.length ? `<button type="button" class="linkbtn" data-opentab="suffixes">${sufRows.length} possible</button>` : ""],
+    ["Suffixes", sufRows.length ? tabLink("suffixes", `${sufRows.length} possible`) : ""],
     // The way in to the dressing room from an item. Deliberately NOT tied to the 3D tab:
     // the tab shows the piece on a stock human male, and this is how a visitor puts it on
     // their own race and gender.
@@ -1289,7 +1272,6 @@ async function showItem(id) {
   mountTables();
   wireTabs();
   if (model3d) mountModelTab(appearance, standalone ? null : it.entry);
-  wireFactCard();
   // Per-suffix chat link. Delegated, so it survives the table re-sorting, and it keeps the
   // macro building where `it` (name + quality) already is, instead of stamping ~30
   // fully-built macros into data- attributes.
@@ -2161,14 +2143,25 @@ async function showItemSet(id) {
          </div>
        </div>`
     : "";
-  app.innerHTML = `<div class="results item-set-page">
-    <h1>${esc(set.name)}</h1>
-    <div class="set-top">
-      <div class="set-top-main">${renderItemSet(set, members, bonuses, null, false)}${
-        dressQuery ? `<div class="item-dress"><a class="nav" href="?dressing&${dressQuery}">Try it on a character ›</a></div>` : ""}</div>
-      ${preview}
-    </div>
-    ${setSummary(members, statRows)}</div>`;
+  const span = (key) => {
+    const v = members.map((m) => m[key]).filter(Boolean), lo = Math.min(...v), hi = Math.max(...v);
+    return !v.length ? "" : lo === hi ? `${lo}` : `${lo}-${hi}`;
+  };
+  const cls = classRestrictions(setClassMask(members));
+  app.innerHTML = entityPage({
+    cls: "item-set-page", title: esc(set.name),
+    facts: [
+      ["Item level", span("item_level")],
+      ["Set ID", set.id + copyBtn(set.id, "set ID")],
+      ["Pieces", `${members.length}`],
+      ["Requires", span("required_level") && `Level ${span("required_level")}`],
+      ["Classes", cls && esc(cls.join(", "))],
+      ["Preview", dressQuery && `<a class="nav" href="?dressing&${dressQuery}">Try it on a character ›</a>`, "item-dress"],
+    ],
+    aside: renderItemSet(members, bonuses),
+    beside: preview,
+    below: setSummary(members, statRows),
+  });
   mountTables();
   if (show3d) mountSetModel([...worn.values()]);
 }
@@ -2192,14 +2185,17 @@ async function showSpell(id) {
 
   const prof = PROFESSION_LABEL[sp.skill] || "";
 
-  // "Learned from": the recipe/pattern/plans item, or Trainer / Auto -- mirrors
-  // the item-page "Source" cell so a recipe-taught craft links to its item.
-  let learned = "";
-  if (source) {
-    if (source.recipe_item) learned = itemLink(source.recipe_item, source.recipe_name, source.recipe_quality, source.recipe_icon);
-    else if (source.trainer) learned = `<span class="tagx src-crafted">Trainer</span>`;
-    else if (source.auto) learned = `<span class="tagx" title="Learned automatically with the profession">Auto</span>`;
-  }
+  // Where a player gets the spell: the recipe item that teaches it, and/or a tag per kind of
+  // source, like the item page's Source.
+  const srcTag = (label, title = "") => `<span class="tagx"${title ? ` title="${title}"` : ""}>${label}</span>`;
+  const learned = [
+    source && source.recipe_item ? itemLink(source.recipe_item, source.recipe_name, source.recipe_quality, source.recipe_icon) : "",
+    trainers.length || (source && !source.recipe_item && source.trainer) ? srcTag("Trainer") : "",
+    books.length && !(source && source.recipe_item) ? srcTag("Book") : "",
+    rewardQuests.length ? srcTag("Quest") : "",
+    source && !source.recipe_item && !source.trainer && source.auto ? srcTag("Auto", "Learned automatically with the profession") : "",
+  ].filter(Boolean);
+  if (!learned.length && sp.learnable) learned.push(srcTag("Learnable", "A player can learn this spell"));
 
   // Location per trainer NPC -- the SAME resolver every other Location column uses.
   // This was the last call site still running the old "largest WorldMapArea box
@@ -2220,7 +2216,7 @@ async function showSpell(id) {
   // ---- "Details on spell" key/value grid ----
   const grid = [
     ["Cost", costStr || "None"],
-    ["Duration", sp.duration_ms ? secs(sp.duration_ms) : "n/a"],
+    ["Duration", sp.duration_ms < 0 ? "Until cancelled" : sp.duration_ms ? secs(sp.duration_ms) : "n/a"],
     ["Range", rangeStr],
     ["School", SPELL_SCHOOL[sp.school] || "n/a"],
     ["Cast time", castStr],
@@ -2271,7 +2267,7 @@ async function showSpell(id) {
   ];
   const reagentCols = [
     { label: "Reagent", cell: (r) => itemLink(r.item, r.item_name, r.quality, r.item_icon), value: (r) => r.item_name },
-    { label: "Qty", num: true, cls: "muted", cell: (r) => (r.count > 1 ? r.count : ""), value: (r) => r.count || 0 },
+    countCol(),
   ];
   const usedByCols = [
     { label: "Item", cell: (r) => itemLink(r.entry, r.name, r.quality, r.icon), value: (r) => r.name },
@@ -2300,27 +2296,11 @@ async function showSpell(id) {
   ];
   const hasTabs = tabDefs.some((t) => t.count > 0);
 
-  // The spell tooltip card IS the header (in-game look, like the item page) -- no
-  // separate h1, so the icon+name aren't drawn twice. A small meta line sits below.
-  const card = spellTooltip(sp);
-  const meta = [`Spell #${sp.entry}`];
-  if (sp.spell_level) meta.push(`Level ${sp.spell_level}`);
-  if (prof) meta.push(`<a class="nav" href="?browse=crafting&prof=${sp.skill}">${esc(prof)}</a>`);
-  if (sp.learnable) {
-    const srcs = [];
-    if (trainers.length) srcs.push("Trainer");
-    if (books.length) srcs.push("Book");
-    if (rewardQuests.length) srcs.push("Quest");
-    meta.push(`<span class="tagx" title="A player can learn this spell">Learnable${srcs.length ? ` · ${srcs.join(" / ")}` : ""}</span>`);
-  }
-  if (learned) meta.push(`Learned from: ${learned}`);
-
   // Pet-ability "tame to learn" panel: the level band that grants exactly this rank.
   let petLearnPanel = "";
   if (petAbil) {
     const band = petAbil.next_level ? `level ${petAbil.level}–${petAbil.next_level - 1}`
       : `level ${petAbil.level}${petAbil.level > 1 ? "+" : " or higher"}`;
-    meta.push(`<a class="nav" href="?petability=${esc(petAbil.ability_key)}" title="All ranks of this pet ability">🐾 Pet ability</a>`);
     petLearnPanel = `<section class="panel pet-learn">
       <h3>Tame a beast to learn this${petAbil.rank ? ` (Rank ${petAbil.rank})` : ""}
         <a class="nav pet-allranks" href="?petability=${esc(petAbil.ability_key)}">all ranks ›</a></h3>
@@ -2333,19 +2313,24 @@ async function showSpell(id) {
     </section>`;
   }
 
-  app.innerHTML =
-    `<div class="npc-page spell-page">
-      ${card}
-      <div class="npc-meta muted spell-sub">${meta.join('<span class="dim"> · </span>')}</div>
-      <div class="panel spell-details">
+  app.innerHTML = entityPage({
+    cls: "spell-page",
+    head: spellTooltip(sp),      // in-game look, and it already has the icon and the name
+    facts: [
+      ["Level", sp.spell_level || ""],
+      ["Spell ID", sp.entry + copyBtn(sp.entry, "spell ID")],
+      ["Profession", prof && `<a class="nav" href="?browse=crafting&prof=${sp.skill}">${esc(prof)}</a>`],
+      ["Source", learned.join(""), "spell-source fact-tags"],
+      ["Pet ability", petAbil && `<a class="nav" href="?petability=${esc(petAbil.ability_key)}">All ranks ›</a>`],
+    ],
+    beside: `<div class="panel spell-details">
         <h3>Details on spell</h3>
         <div class="kv-grid">${gridHtml}</div>
         ${effHtml}
         ${flagsHtml}
-      </div>
-      ${petLearnPanel}
-      ${hasTabs ? tabs(tabDefs) : ""}
-    </div>`;
+      </div>`,
+    below: petLearnPanel + (hasTabs ? tabs(tabDefs) : ""),
+  });
   mountTables();
   wireTabs();
 
@@ -2665,7 +2650,7 @@ async function showNpc(id) {
 
   const lvl = lvlRange(npc) || "??";
   const rankClass = npc.rank === 3 ? "npc-boss" : (npc.rank === 2 || npc.rank === 4) ? "npc-rare" : npc.rank === 1 ? "npc-elite" : "";
-  const facts = factCard([
+  const facts = [
     ["Type", CREATURE_TYPE[npc.type] ? `<a class="nav" href="?browse=npcs&type=${npc.type}">${CREATURE_TYPE[npc.type]}</a>` : ""],
     ["Level", lvl + (CREATURE_RANK[npc.rank] ? ` <span class="${rankClass}">${CREATURE_RANK[npc.rank]}</span>` : "")],
     ["NPC ID", npc.entry + copyBtn(npc.entry, "NPC ID")],
@@ -2676,7 +2661,7 @@ async function showNpc(id) {
     ["Tameable", !npc.tameable ? "" : !npc.pet_family ? "Yes"
       : petFamilyLink(npc.pet_family, npc.pet_family_name) + (npc.pet_family_custom ? ' <span class="tagx tw-tag" title="Turtle-WoW custom pet family">TW</span>' : ""), "npc-tame"],
     ["Mount from", mountSrc.map((m) => itemLink(m.entry, m.name, m.quality, m.icon)).join(", "), "npc-mount"],
-  ]);
+  ];
 
   const lootCols = [
     { label: "Item", cell: (d) => itemLink(d.entry, d.name, d.quality, d.icon), value: (d) => d.name },
@@ -2694,7 +2679,7 @@ async function showNpc(id) {
   const objectiveCols = [
     { label: "Quest", cell: (q) => questLink(q.entry, q.title), value: (q) => q.title },
     { label: "Level", num: true, cls: "muted", cell: (q) => q.level || "", value: (q) => q.level || 0 },
-    { label: "Needed", num: true, cls: "muted", cell: (q) => (q.count > 1 ? q.count : ""), value: (q) => q.count || 0 },
+    countCol("Needed"),
   ];
   const rankNum = (r) => { const m = (r.rank || "").match(/\d+/); return m ? +m[0] : 0; };
   const teachesCols = [
@@ -2832,20 +2817,13 @@ async function showNpc(id) {
               onerror="this.closest('.npc-model').remove()"></a>`
     : "";
 
-  app.innerHTML =
-    `<div class="npc-page npc-view${mapZone || questZone ? "" : " no-map"}">
-      <div class="npc-side">
-        <div class="npc-head">
-          ${modelThumb}
-          <div><h1 class="${rankClass}">${esc(npc.name)}</h1>
-            ${npc.subname ? `<div class="npc-sub muted">&lt;${esc(npc.subname)}&gt;</div>` : ""}</div>
-        </div>
-        ${facts}
-      </div>
-      ${mapZone || questZone ? `<div class="npc-place"><div id="zonemap"></div>${questZoneNote}</div>` : ""}
-      <div class="npc-rel">${noMapNote}${tabs(tabDefs)}</div>
-    </div>`;
-  wireFactCard();
+  app.innerHTML = entityPage({
+    icon: modelThumb, title: esc(npc.name), titleCls: rankClass,
+    sub: npc.subname ? `&lt;${esc(npc.subname)}&gt;` : "",
+    facts,
+    beside: mapZone || questZone ? `<div id="zonemap"></div>${questZoneNote}` : "",
+    below: noMapNote + tabs(tabDefs),
+  });
   mountTables();
   wireTabs();
   const drawZone = mapZone || questZone;
@@ -2923,14 +2901,10 @@ async function showObject(id) {
   ];
   const objectiveCols = [
     ...questCols,
-    { label: "Needed", num: true, cls: "muted", cell: (q) => (q.count > 1 ? q.count : ""), value: (q) => q.count || 0 },
+    countCol("Needed"),
   ];
 
   const typeLabel = GAMEOBJECT_TYPE[obj.type] || "Object";
-  const meta = [`<a class="nav" href="?browse=objects&type=${obj.type}">${esc(typeLabel)}</a>`];
-  if (spawns.length) meta.push(`${spawns.length} spawn${spawns.length === 1 ? "" : "s"}`);
-  if (objZones.length > 1) meta.push(`${objZones.length} zones`);
-
   const tabDefs = [];
   if (loot.length) tabDefs.push({ id: "contains", label: "Contains", ...regTable(lootCols, loot) });
   if (starts.length) tabDefs.push({ id: "starts", label: "Starts quests", ...regTable(questCols, starts) });
@@ -2954,17 +2928,21 @@ async function showObject(id) {
         `${/^https:\/\//.test(r.ref || "") ? ` <a href="${esc(r.ref)}" target="_blank" rel="noopener noreferrer">(source)</a>` : ""}</li>`).join("")}</ul></div>`
     : "";
 
-  app.innerHTML =
-    `<div class="npc-page">
-      <div class="npc-head">
-        <h1>${esc(obj.name)}</h1>
-        <div class="npc-meta muted">${meta.join(" · ")} <span class="dim">· Object #${obj.entry}</span></div>
-      </div>
-      ${readableText(readablePages, { title: "Inscription" })}
-      ${activeZone ? zoneSwitch + `<div id="zonemap"></div>` : noMapNote}
-      ${reportedNote}
-      ${tabDefs.length ? tabs(tabDefs) : ""}
-    </div>`;
+  const busiest = objZones.length ? objZones[0].zone : null;
+  app.innerHTML = entityPage({
+    title: esc(obj.name),
+    facts: [
+      ["Type", `<a class="nav" href="?browse=objects&type=${obj.type}">${esc(typeLabel)}</a>`],
+      ["Object ID", obj.entry + copyBtn(obj.entry, "object ID")],
+      ["Location", objZones.length > 3
+        ? `${objZones.length} zones, most in ${zoneLink(busiest.areaid, busiest.name)}`
+        : objZones.map(({ zone: z }) => placeChain(CONTINENT[z.mapid], zoneLink(z.areaid, z.name))).join(", ")],
+      ["Spawns", spawns.length ? spawns.length.toLocaleString() : ""],
+    ],
+    beside: activeZone ? `${zoneSwitch}<div id="zonemap"></div>${reportedNote}` : "",
+    below: noMapNote + (activeZone ? "" : reportedNote)
+      + readableText(readablePages, { title: "Inscription" }) + (tabDefs.length ? tabs(tabDefs) : ""),
+  });
   mountTables();
   wireTabs();
   if (activeZone) {
@@ -3295,18 +3273,21 @@ async function showSound(id) {
       }<span class="snd-text">${esc(t.text)}</span>${autoBadge(t)}
       ${t.creature ? ` — ${npcLink(t.creature, t.creature_name)}` : ""}</li>`).join("");
 
-  app.innerHTML = `<div class="sound-page">
-    <div class="npc-head">
-      <h1>${esc(snd.name)}</h1>
-      <div class="npc-meta muted">${fmtDur(snd.ms) || "—"} · ${files.length} take${files.length === 1 ? "" : "s"}
-        <span class="dim"> · Sound #${snd.id}</span>
-        · <a class="nav" href="?sounds">All sounds</a></div>
-    </div>
-    <div class="sound-player">${soundPlayer(snd, { label: false })}</div>
-    ${lines ? `<h2>Transcript</h2><ul class="sound-lines">${lines}</ul>` : ""}
-    <h2>Files</h2><ul class="sound-files">${takeList}</ul>
-    ${tabDefs.length ? tabs(tabDefs) : `<p class="muted">Nothing in this build references this sound.</p>`}
-  </div>`;
+  app.innerHTML = entityPage({
+    cls: "sound-page", title: esc(snd.name), sub: `<a class="nav" href="?sounds">All sounds ›</a>`,
+    facts: [
+      ["Length", fmtDur(snd.ms)],
+      ["Sound ID", snd.id + copyBtn(snd.id, "sound ID")],
+      ["Takes", `${files.length}`],
+      ["Used by", [npcs.length && tabLink("npcs", many(npcs.length, "NPC")), zones.length && tabLink("zones", many(zones.length, "area"))].filter(Boolean).join(", ") || "Nothing in this build"],
+    ],
+    beside: `<div class="panel sound-main">
+      <div class="sound-player">${soundPlayer(snd, { label: false })}</div>
+      ${lines ? `<h3>Transcript</h3><ul class="sound-lines">${lines}</ul>` : ""}
+      <h3>Files</h3><ul class="sound-files">${takeList}</ul>
+    </div>`,
+    below: tabDefs.length ? tabs(tabDefs) : "",
+  });
   mountTables();
   wireTabs();
 }
@@ -3329,14 +3310,14 @@ async function showIcon(name) {
   const tabDefs = [];
   if (items.length) tabDefs.push({ id: "items", label: "Items", ...regTable(itemCols, items, { pageSize: 100 }) });
   if (spells.length) tabDefs.push({ id: "spells", label: "Spells", ...regTable(spellCols, spells, { pageSize: 100 }) });
-  app.innerHTML = `<div class="icon-page">
-    <div class="icon-head">
-      ${iconImg(name, "icon-hero")}
-      <div><h1>${esc(name)}</h1>
-        <div class="muted"><a class="nav" href="?icons">Icons</a> · ${items.length} item${items.length === 1 ? "" : "s"} · ${spells.length} spell${spells.length === 1 ? "" : "s"}</div></div>
-    </div>
-    ${tabDefs.length ? tabs(tabDefs) : `<p class="muted">Nothing in this build uses this icon.</p>`}
-  </div>`;
+  app.innerHTML = entityPage({
+    cls: "icon-page", icon: iconImg(name, "icon-hero"), title: esc(name), sub: `<a class="nav" href="?icons">All icons ›</a>`,
+    facts: [
+      ["Icon name", esc(name) + copyBtn(name, "icon name")],
+      ["Used by", [items.length && tabLink("items", many(items.length, "item")), spells.length && tabLink("spells", many(spells.length, "spell"))].filter(Boolean).join(", ") || "Nothing in this build"],
+    ],
+    below: tabDefs.length ? tabs(tabDefs) : "",
+  });
   mountTables();
   wireTabs();
 }
@@ -3415,19 +3396,15 @@ async function showQuest(id) {
 
   const byRole = (role) => qitems.filter((r) => r.role === role);
 
-  // ---- header meta ----
-  const bits = [];
-  if (q.level > 0) bits.push(`Level ${q.level}`);
-  if (q.minlevel > 0) bits.push(`Requires level ${q.minlevel}`);
+  // ---- where it belongs ----
+  let place = "", category = "";
   // Zone: resolve the full hierarchy continent › zone › sub-zone, linking whichever
   // levels have a map page. Categories (negative q.zone, e.g. "Class") fall back to
   // the plain questZoneLabel.
   const zoneIsSub = q.zone > 0 && !q.zone_page && (await caps()).subzones
     && !!(await queryOne(Q.Q_SUBZONE_EXISTS, [q.zone]).catch(() => null));
   if (q.zone > 0 && q.zone_name) {
-    const sep = ' <span class="dim">›</span> ';
-    const parts = [];
-    if (CONTINENT[q.zone_map]) parts.push(esc(CONTINENT[q.zone_map]));
+    const parts = [CONTINENT[q.zone_map]];
     if (q.zone_parent && q.zone_parent !== q.zone && q.parent_name) {
       parts.push(q.parent_page ? zoneLink(q.zone_parent, q.parent_name) : esc(q.parent_name));
     }
@@ -3435,22 +3412,15 @@ async function showQuest(id) {
     // Valley), which used to render as dead text. It has a page either way now.
     parts.push(q.zone_page ? zoneLink(q.zone, q.zone_name)
       : zoneIsSub ? subzoneLink(q.zone, q.zone_name) : esc(q.zone_name));
-    bits.push(parts.join(sep));
+    place = placeChain(...parts);
   } else {
-    const zoneLabel = questZoneLabel(q.zone, q.zone_name);
-    if (zoneLabel) bits.push(esc(zoneLabel));
+    category = esc(questZoneLabel(q.zone, q.zone_name) || "");
   }
-  if (QUEST_TYPE[q.type]) bits.push(QUEST_TYPE[q.type]);
-
-  const restr = [];
-  const cls = classRestrictions(q.reqclasses);
-  if (cls) restr.push(`Classes: ${cls.join(", ")}`);
-  const race = raceRestrictions(q.reqraces);
-  if (race) restr.push(`Races: ${race.join(", ")}`);
-  if (q.reqskill > 0) {
-    restr.push(`Requires ${PROFESSION_LABEL[q.reqskill] || `skill ${q.reqskill}`}` +
-      (q.reqskillvalue > 0 ? ` (${q.reqskillvalue})` : ""));
-  }
+  const classes = classRestrictions(q.reqclasses), races = raceRestrictions(q.reqraces);
+  const requires = [
+    q.minlevel > 0 && `Level ${q.minlevel}`,
+    q.reqskill > 0 && esc(PROFESSION_LABEL[q.reqskill] || `skill ${q.reqskill}`) + (q.reqskillvalue > 0 ? ` (${q.reqskillvalue})` : ""),
+  ].filter(Boolean).join(", ");
 
   const chainOrdered = orderQuestChain(chainRows);
 
@@ -3635,12 +3605,12 @@ async function showQuest(id) {
   const goCols = [{ label: "Object", cell: (g) => objectLink(g.entry, g.name), value: (g) => g.name }];
   const itemCols = [
     { label: "Item", cell: (r) => itemLink(r.entry, r.name, r.quality, r.icon), value: (r) => r.name },
-    { label: "Qty", num: true, cls: "muted", cell: (r) => (r.count > 1 ? r.count : ""), value: (r) => r.count || 0 },
+    countCol(),
   ];
   const targetCols = [
     { label: "Target", cell: (o) => (o.is_go ? objectLink(o.target, o.name || `Object #${o.target}`) : npcLink(o.target, o.name || `NPC #${o.target}`)), value: (o) => o.name || "" },
     { label: "Location", cls: "muted", cell: (o) => killLoc(o).html || "", value: (o) => killLoc(o).text || "" },
-    { label: "Count", num: true, cls: "muted", cell: (o) => (o.count > 1 ? o.count : ""), value: (o) => o.count || 0 },
+    countCol("Needed"),
   ];
   // Quest chain: ordered first->last via a step "#" column (default no sort keeps
   // that order; click # to restore it). Current quest bolded; "Starts at" = the
@@ -3701,18 +3671,23 @@ async function showQuest(id) {
     ? `https://www.youtube.com/@TurtleWoWQuests/search?query=${encodeURIComponent(`${q.title} (ID: ${q.entry})`)}`
     : null;
 
-  app.innerHTML =
-    `<div class="npc-page quest-page">
-      <div class="npc-head">
-        <h1>${esc(q.title)}${q.custom ? ' <span class="tagx tw-tag" title="Added by Turtle WoW (not in vanilla 1.12)">Turtle WoW</span>' : ""}</h1>
-        <div class="npc-meta muted">${bits.join(" · ")}<span class="dim"> · Quest #${q.entry}</span></div>
-        ${restr.length ? `<div class="npc-meta muted">${restr.map(esc).join(" · ")}</div>` : ""}
-        ${ytUrl ? `<div class="npc-meta"><a class="yt-link" href="${ytUrl}" target="_blank" rel="noopener noreferrer">▶ Watch walkthrough on YouTube</a></div>` : ""}
-      </div>
-      ${desc.length ? `<div class="panel quest-desc">${desc.join("")}</div>` : ""}
-      ${mapHtml}
-      ${tabs(tabDefs)}
-    </div>`;
+  app.innerHTML = entityPage({
+    cls: "quest-page",
+    title: `${esc(q.title)}${q.custom ? ' <span class="tagx tw-tag" title="Added by Turtle WoW (not in vanilla 1.12)">Turtle WoW</span>' : ""}`,
+    facts: [
+      ["Type", QUEST_TYPE[q.type] && `<a class="nav" href="?browse=quests&type=${q.type}">${QUEST_TYPE[q.type]}</a>`],
+      ["Level", q.level > 0 ? q.level : ""],
+      ["Quest ID", q.entry + copyBtn(q.entry, "quest ID")],
+      ["Requires", requires],
+      ["Classes", classes && esc(classes.join(", "))],
+      ["Races", races && esc(races.join(", "))],
+      ["Location", place],
+      ["Category", classes && category === classes.join() ? "" : category],
+      ["Walkthrough", ytUrl && `<a class="yt-link" href="${ytUrl}" target="_blank" rel="noopener noreferrer">▶ Watch on YouTube</a>`],
+    ],
+    beside: desc.length ? `<div class="panel quest-desc">${desc.join("")}</div>` : "",
+    below: mapHtml + tabs(tabDefs),
+  });
   mountTables();
   wireTabs();
 
@@ -3819,8 +3794,6 @@ async function showFaction(id) {
     </div>
   </details>` : "";
 
-  const meta = [`${fac.items} item${fac.items === 1 ? "" : "s"}`, `${fac.repquests} rep quest${fac.repquests === 1 ? "" : "s"}`];
-  if (fac.repmobs) meta.push(`${fac.repmobs} rep mob${fac.repmobs === 1 ? "" : "s"}`);
   const tabDefs = [
     { id: "items", label: "Items", ...regTable(itemCols, items, { pageSize: 200, groupable: true, group: 1 }) },
     { id: "quests", label: "Rep from quests", ...regTable(questColsF, quests, { pageSize: 100 }) },
@@ -3828,15 +3801,18 @@ async function showFaction(id) {
     { id: "members", label: "Members", ...regTable(memberCols, members, { pageSize: 100 }) },
   ];
 
-  app.innerHTML =
-    `<div class="npc-page">
-      <div class="npc-head">
-        <h1>${esc(name)}</h1>
-        <div class="npc-meta muted">${meta.join(" · ")}<span class="dim"> · Faction #${fac.id}</span></div>
-      </div>
-      ${calc}
-      ${tabs(tabDefs)}
-    </div>`;
+  app.innerHTML = entityPage({
+    title: esc(name),
+    facts: [
+      ["Faction ID", fac.id + copyBtn(fac.id, "faction ID")],
+      ["Items", items.length ? tabLink("items", `${items.length} for reputation`) : ""],
+      ["Quests", quests.length ? `${tabLink("quests", many(quests.length, "quest"))}, ${questTotal > 0 ? "+" : ""}${questTotal.toLocaleString()} reputation` : ""],
+      ["Kills", mobs.length ? tabLink("mobs", many(mobs.length, "creature")) : ""],
+      ["Members", members.length ? tabLink("members", many(members.length, "NPC")) : ""],
+    ],
+    beside: calc,
+    below: tabs(tabDefs),
+  });
   mountTables();
   wireTabs();
 }
@@ -3859,27 +3835,17 @@ const zoneSoundCols = () => [
   { label: "Length", num: true, cls: "muted", cell: (r) => fmtDur(r.ms), value: (r) => r.ms || 0 },
 ];
 
-function zoneStatsCard(s, mapid) {
+// What build-db's zone_stats knows about a zone, as facts for its card, plus the one line
+// about what makes it unusual (if anything does).
+function zoneProfile(s, mapid) {
   // Zones with no spawns of their own are stubs, not empty zones: a city's NPCs are
   // attributed to its parent zone (Ironforge -> Dun Morogh), and an instance's
   // "entrance" WorldMap area holds nothing but its quests. A lone quest count there
   // is noise, and ranking it against real zones would be a lie.
-  if (!s || (!s.spawns && !s.objects)) return "";
-  const num = (v) => v.toLocaleString();
-  const cell = (v, label) => `<div class="zs"><b>${v}</b><span>${label}</span></div>`;
-  const cells = [];
-  if (s.spawns) cells.push(cell(num(s.spawns), "mob spawns"));
-  if (s.npcs) cells.push(cell(num(s.npcs), "distinct NPCs"));
-  if (s.lvl_hi) {
-    cells.push(cell(s.lvl_lo === s.lvl_hi ? `${s.lvl_hi}` : `${s.lvl_lo}–${s.lvl_hi}`,
-      `mob levels <span class="dim" title="Levels are weighted by spawn count and trimmed to the 10th–90th percentile, so one stray high-level rare doesn't stretch the range">(median ${s.lvl_med})</span>`));
-  }
-  if (s.spawns && s.elites) cells.push(cell(`${Math.round((s.elites / s.spawns) * 100)}%`, "elite spawns"));
-  if (s.rares) cells.push(cell(num(s.rares), s.rares === 1 ? "rare mob" : "rare mobs"));
-  if (s.bosses) cells.push(cell(num(s.bosses), s.bosses === 1 ? "world boss" : "world bosses"));
-  if (s.quests) cells.push(cell(num(s.quests), "quests"));
-  if (s.gather) cells.push(cell(num(s.gather), "gather nodes"));
-  if (!cells.length) return "";
+  if (!s || (!s.spawns && !s.objects)) return { levels: "", rows: [], headline: "" };
+  const levels = !s.lvl_hi ? "" : (s.lvl_lo === s.lvl_hi ? `${s.lvl_hi}` : `${s.lvl_lo}-${s.lvl_hi}`)
+    + ` <span class="muted" title="Levels are weighted by spawn count and trimmed to the 10th to 90th percentile, so one stray high-level rare doesn't stretch the range">(median ${s.lvl_med})</span>`;
+  const elites = s.spawns ? Math.round((s.elites / s.spawns) * 100) : 0;
 
   // Ranks only mean something against a real field of zones -- an instance's one or
   // two interior "zones" is not one.
@@ -3887,17 +3853,29 @@ function zoneStatsCard(s, mapid) {
   const ranked = s.n_zones >= PEER_MIN && continent;
   const ranks = [];
   if (ranked && s.spawns) ranks.push(`${ordinal(s.rank_spawns)} busiest`);
-  if (ranked && s.quests) ranks.push(`${ordinal(s.rank_quests)} by quest count`);
-  const rankLine = ranks.length
-    ? `<p class="zs-rank muted">${ranks.join(" · ")} of ${s.n_zones} ${esc(continent)} zones.</p>` : "";
+  if (ranked && s.quests) ranks.push(`${ordinal(s.rank_quests)} by quests`);
   // High side only: "the 6th busiest zone on the continent" is trivia, "this zone has
   // fewer quests than most" is just a small zone being small.
-  const head = ranked ? outlierLine([
+  const headline = ranked ? outlierLine([
     { label: "mob spawns", sup: "Most", ratio: s.med_spawns ? s.spawns / s.med_spawns : 0, rank: s.rank_spawns, n: s.n_zones },
     { label: "quests", sup: "Most", ratio: s.med_quests ? s.quests / s.med_quests : 0, rank: s.rank_quests, n: s.n_zones },
   ].filter((m) => pctBeaten(m.rank, s.n_zones) >= 90), `${esc(continent)} zones`) : "";
-  return `<div class="zone-stats">${head}<div class="zs-grid">${cells.join("")}</div>${rankLine}</div>`;
+  return {
+    levels, headline,
+    rows: [
+      ["Elites", s.elites ? `${elites || "under 1"}% of mobs` : ""],
+      ["Rares", s.rares ? many(s.rares, "rare mob") : ""],
+      ["Bosses", s.bosses ? many(s.bosses, "world boss", "world bosses") : ""],
+      ["Gathering", s.gather ? many(s.gather, "node") : ""],
+      ["Rank", ranks.length ? `${ranks.join(", ")} of ${s.n_zones} zones` : ""],
+    ],
+  };
 }
+
+// "Eastern Kingdoms › Elwynn Forest › Goldshire", from the parts there are.
+const placeChain = (...parts) => parts.filter(Boolean).join(' <span class="dim">›</span> ');
+// How much there is in a zone or sub-area, dead things and lifeless ones apart.
+const spawnFact = (spawns, objects) => [spawns.length && many(spawns.length, "mob"), objects.length && many(objects.length, "object")].filter(Boolean).join(", ");
 
 // ---- shared by the zone page and the subzone page ----
 // Both render the same tabs over the same row shapes; only the WHERE clause differs.
@@ -4036,8 +4014,6 @@ async function showZone(id, gatherItem = null) {
   const activeFloor = allFloors.find((fl) => fl.areaid === z.areaid && floorCount(fl) > 0)
     || [...allFloors].sort((a, b) => floorCount(b) - floorCount(a))[0] || z;
 
-  const meta = [typeLabel || CONTINENT[z.mapid], `${spawns.length + objects.length} spawns`].filter(Boolean);
-
   const npcs = dedupeSpawns(spawns), objs = dedupeSpawns(objects);
 
   // Best farms (open-world), plus value-weighted points for the map's "Gold route".
@@ -4090,17 +4066,24 @@ async function showZone(id, gatherItem = null) {
         `<button data-floor="${fl.areaid}">${esc(fl.name)} <span class="dim">(${floorCount(fl)})</span></button>`).join("")}</div>`
     : "";
 
-  app.innerHTML =
-    `<div class="zone-page">
-      <div class="npc-head">
-        <h1>${esc(z.name)}</h1>
-        <div class="npc-meta muted">${meta.join(" · ")}<span class="dim"> · Zone #${z.areaid}</span></div>
-      </div>
-      ${isInstance ? "" : zoneStatsCard(zstats, z.mapid)}
-      ${floorSwitch}
-      <div id="zonemap"></div>
-      ${body}
-    </div>`;
+  const profile = zoneProfile(isInstance ? null : zstats, z.mapid);
+  app.innerHTML = entityPage({
+    cls: "zone-page", title: esc(z.name),
+    facts: [
+      ["Type", typeLabel && `<a class="nav" href="?dungeons">${typeLabel}</a>`],
+      ["Mob levels", profile.levels],
+      ["Zone ID", z.areaid + copyBtn(z.areaid, "zone ID")],
+      ["Map ID", isInstance ? z.mapid + copyBtn(z.mapid, "map ID") : ""],
+      ["Location", CONTINENT[z.mapid] && `<a class="nav" href="?browse=zones&cont=${z.mapid}">${CONTINENT[z.mapid]}</a>`],
+      ["Bosses", bossSet.size ? tabLink("bosses", `${bossSet.size}`) : ""],
+      ["Quests", zoneQuests.length ? tabLink("quests", `${zoneQuests.length}`) : ""],
+      ["Spawns", spawnFact(spawns, objects)],
+      ...profile.rows,
+    ],
+    aside: profile.headline,
+    beside: `${floorSwitch}<div id="zonemap"></div>`,
+    below: body,
+  });
   mountTables();
   wireTabs();
   const el = document.getElementById("zonemap");
@@ -4208,24 +4191,20 @@ async function showSubzone(id) {
   const body = hasData ? tabs(tabDefs)
     : `<div class="zone-empty muted">Nothing is recorded inside this sub-area's bounds.</div>`;
 
-  const meta = [
-    sz.zone_id ? zoneLink(sz.zone_id, sz.zone_name || `Zone #${sz.zone_id}`) : "",
-    CONTINENT[sz.map_id],
-    `${spawns.length + objects.length} spawns`,
-  ].filter(Boolean);
-
   // The parent's parchment is the only art there is. A parent with no map at all
   // (one such subzone in the current data) degrades to a tabs-only page.
   const hasMap = sz.zone_id && sz.img_w > 0;
-  app.innerHTML =
-    `<div class="zone-page">
-      <div class="npc-head">
-        <h1>${esc(sz.name)}</h1>
-        <div class="npc-meta muted">${meta.join(" · ")}<span class="dim"> · Subzone #${sz.entry}</span></div>
-      </div>
-      ${hasMap ? `<div id="zonemap"></div>` : ""}
-      ${body}
-    </div>`;
+  app.innerHTML = entityPage({
+    cls: "zone-page", title: esc(sz.name),
+    facts: [
+      ["Subzone ID", sz.entry + copyBtn(sz.entry, "subzone ID")],
+      ["Location", placeChain(CONTINENT[sz.map_id], sz.zone_id && zoneLink(sz.zone_id, sz.zone_name || `Zone #${sz.zone_id}`))],
+      ["Quests", subQuests.length ? tabLink("quests", `${subQuests.length}`) : ""],
+      ["Spawns", spawnFact(spawns, objects)],
+    ],
+    beside: hasMap ? `<div id="zonemap"></div>` : "",
+    below: body,
+  });
   mountTables();
   wireTabs();
   if (!hasMap) return;
@@ -4507,14 +4486,16 @@ async function showDungeon(id) {
     { id: "loot", label: "All Loot", ...regTable(lootCols, loot, { pageSize: 200 }) },
   ];
 
-  app.innerHTML =
-    `<div class="npc-page zone-page">
-      <div class="npc-head">
-        <h1>${esc(map.name)}</h1>
-        <div class="npc-meta muted">${typeLabel} · Map #${map.id}</div>
-      </div>
-      ${tabs(tabDefs)}
-    </div>`;
+  const bosses = new Set(bossLoot.map((r) => r.boss)).size;
+  app.innerHTML = entityPage({
+    cls: "zone-page", title: esc(map.name),
+    facts: [
+      ["Type", `<a class="nav" href="?dungeons">${typeLabel}</a>`],
+      ["Map ID", map.id + copyBtn(map.id, "map ID")],
+      ["Bosses", bosses ? tabLink("bosses", `${bosses}`) : ""],
+    ],
+    below: tabs(tabDefs),
+  });
   mountTables();
   wireTabs();
 }

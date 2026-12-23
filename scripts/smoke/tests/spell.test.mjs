@@ -10,13 +10,13 @@ async function testSpell(id, expectName) {
   const cards = await page.$$eval(".spell-page .spell-card", (e) => e.length);
   const tabList = await page.$$eval(".spell-page .tab", (els) => els.map((e) => e.textContent.replace(/\s+/g, " ").trim()));
   const sortableH = await page.$$eval(".spell-page .tabpane:not(.hidden) th.sortable", (e) => e.length);
-  const learned = await page.$$eval(".spell-page .spell-sub a.ilink", (e) => e.length).catch(() => 0);
+  const learned = await page.$$eval(".spell-page .spell-source a.ilink", (e) => e.length).catch(() => 0);
   console.log(`spell ${id}: name="${name}" card=${cards} tabs=[${tabList.join(", ")}] sortableHdrs=${sortableH} learnedLinks=${learned}`);
   return name.includes(expectName) && cards === 1 && tabList.length > 0 && sortableH > 0;
 }
 
 // A spell taught by a quest reward shows a "Reward from quest" tab; the page has
-// no duplicate tooltip card and the Spell # sits in Quick Facts. Spell 23161
+// no duplicate tooltip card and the spell id sits in the fact card. Spell 23161
 // (Summon Dreadsteed) <- quest 7631.
 async function testSpellQuestReward(id) {
   await nav(`?spell=${id}`);
@@ -24,11 +24,11 @@ async function testSpellQuestReward(id) {
   const tabList = await page.$$eval(".spell-page .tab", (e) => e.map((t) => t.textContent.replace(/\s+/g, " ").trim()));
   const names = await page.$$eval(".spell-page .tt-name", (e) => e.length).catch(() => 0); // exactly 1 -> no dup
   const noData = await page.$eval(".spell-page", (el) => el.textContent.includes("No data.")).catch(() => true);
-  const sub = await page.$eval(".spell-page .spell-sub", (e) => e.textContent).catch(() => "");
+  const sub = await page.$eval(".spell-page .fact-card", (e) => e.textContent).catch(() => "");
   const effNpcLink = (await page.$(".spell-page .spell-details a.ilink[href*='npc=']")) !== null; // Mounted -> creature link
   const noZeroRange = await page.$eval(".spell-page .spell-details", (e) => !/\b0 yards\b/.test(e.textContent)).catch(() => true);
-  console.log(`spell-reward ${id}: tabs=[${tabList.join(", ")}] names=${names} noData=${noData} subHasId=${sub.includes("Spell #" + id)} effNpc=${effNpcLink} noZeroRange=${noZeroRange}`);
-  return tabList.some((t) => t.includes("Reward from quest")) && names === 1 && !noData && sub.includes("Spell #" + id) && effNpcLink && noZeroRange;
+  console.log(`spell-reward ${id}: tabs=[${tabList.join(", ")}] names=${names} noData=${noData} subHasId=${sub.includes("Spell ID" + id)} effNpc=${effNpcLink} noZeroRange=${noZeroRange}`);
+  return tabList.some((t) => t.includes("Reward from quest")) && names === 1 && !noData && sub.includes("Spell ID" + id) && effNpcLink && noZeroRange;
 }
 
 // detailed spell page: "Details on spell" grid + per-effect breakdown resolved
@@ -40,7 +40,7 @@ async function testSpellDetail(id, expectText) {
   const effects = await page.$$eval(".spell-page .spell-effect", (e) => e.length);
   const text = await page.$eval(".spell-page .spell-details", (e) => e.textContent.replace(/\s+/g, " "));
   const tabList = await page.$$eval(".spell-page .tab", (e) => e.map((x) => x.textContent.replace(/\s+/g, " ").trim()));
-  const learnable = await page.$$eval(".spell-page .spell-sub .tagx", (e) => e.length);
+  const learnable = await page.$$eval(".spell-page .spell-source .tagx", (e) => e.length);
   const trained = tabList.some((t) => /^Trained by\b/.test(t));
   console.log(`spell detail ${id}: kvKeys=${keys} effects=${effects} learnable=${learnable} trainedTab=${trained} hasText(${expectText})=${text.includes(expectText)}`);
   return keys >= 6 && effects > 0 && text.includes(expectText) && learnable > 0 && trained;
