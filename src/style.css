@@ -570,6 +570,12 @@ tr:hover .suf-chat { color: var(--text); border-color: var(--border); }
 .sitefoot a:hover { color: var(--text); }
 @media (max-width: 600px) { .sitefoot .foot-src { margin-left: 0; } }
 .il-icon { width: 18px; height: 18px; vertical-align: -4px; margin-right: 6px; border-radius: 3px; border: 1px solid #000; background: #000; }
+/* items as bare icons (the quest list's Rewards): border = quality, count in the corner */
+.item-icons { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; }
+.item-icon { position: relative; display: flex; flex: none; width: 26px; height: 26px; border: 1px solid; border-radius: 4px; overflow: hidden; }
+.item-icon:hover { filter: brightness(1.25); }
+.ii-img { width: 100%; height: 100%; background-color: #000; }
+.ii-n { position: absolute; right: 1px; bottom: 0; color: #fff; font-size: 10px; line-height: 1.1; font-weight: 700; text-shadow: 0 0 2px #000, 0 0 2px #000, 0 0 2px #000; }
 /* custom-icon sprite from the atlas (render.js); span needs inline-block to size like the img */
 .icon-sprite { display: inline-block; background-repeat: no-repeat; background-color: #000; }
 

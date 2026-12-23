@@ -115,6 +115,28 @@ async function testBrowseQuestZoneLink() {
   return zlinks > 0;
 }
 
+// The quest list shows the XP and the reward items as icons: what you always get, then
+// "1 of" what you choose from. An icon opens the item's tooltip on hover, its page on click.
+async function testBrowseQuestRewards() {
+  await nav("?browse=quests&minlvl=60&sort=xp&dir=d");
+  await page.waitForSelector(".browse .item-icon", { timeout: T });
+  const xp = await page.$$eval('.browse td[data-label="XP"]', (t) => t.map((x) => Number(x.textContent.replace(/\D/g, ""))));
+  const heads = await page.$$eval(".browse th", (t) => t.map((x) => x.textContent.replace(/[▲▼]/g, "").trim()).join());
+  const sorted = xp[0] > 10000 && xp.every((n, i) => !i || n <= xp[i - 1]);
+  await nav("?browse=quests&q=Hero of the Frostwolf");
+  await page.waitForSelector(".browse .item-icon", { timeout: T });
+  const cell = await page.$eval(".browse .item-icons", (c) => [...c.children].map((x) => (x.matches("a.item-icon") ? "i" : x.textContent)).join(" "));
+  const named = await page.$$eval(".browse .item-icon", (a) => a.every((x) => x.getAttribute("aria-label") && x.getBoundingClientRect().width >= 24));
+  const icon = await page.$(".browse .item-icon"), name = await icon.evaluate((a) => a.getAttribute("aria-label"));
+  await icon.hover();
+  const tip = await page.waitForFunction((n) => document.querySelector(".hovercard")?.textContent.includes(n), { timeout: T }, name).then(() => true, () => false);
+  const href = await icon.evaluate((a) => a.getAttribute("href"));
+  await icon.click();
+  const opened = await page.waitForFunction((h, n) => location.search === h && document.querySelector(".item-view")?.textContent.includes(n), { timeout: T }, href, name).then(() => true, () => false);
+  console.log(`browse-quest-rewards: heads=${heads} top=${xp[0]} sorted=${sorted} cell="${cell}" named=${named} tip=${tip} ${href} opened=${opened}`);
+  return heads === "Title,Level,Zone,XP,Rewards" && sorted && cell === "i + 1 of i i i i" && named && tip && opened;
+}
+
 // quest_dungeon bridge: filtering the quest finder by a dungeon zone surfaces quests
 // mis-filed elsewhere (Baron Aquanis is a Blackfathom Deeps quest filed under Ashenvale).
 async function testBrowseQuestDungeonBridge() {
@@ -319,4 +341,5 @@ smoke("quest map-buttons 783", () => testQuestMapButtons(783));
 smoke("quest object-link 42087", () => testQuestObjectLink(42087));
 smoke("quest rep-link 14", () => testQuestRepLink(14));
 smoke("quest origin 41189", () => testQuestOrigin(41189));
+smoke("browse quests rewards", testBrowseQuestRewards);
 smoke("browse quests level", () => testBrowse("quests", "&minlvl=1&maxlvl=12", "Zone"));
