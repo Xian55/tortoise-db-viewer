@@ -1581,11 +1581,12 @@ changes, then `bun scripts/publish-assets.mjs` to push the new tiles.
 - `src/external.js` — the detail page's **"Open in ▾"** menu (the same entity on another
   WoW database) and the **in-game chat-link macro**. Two rules do the real work, and both
   exist because an entry id is NOT a shared namespace:
-  - **Which sites cover which game.** TurtleDB (`turtledb.cthuly.com/site/<kind>/<id>.html`)
-    and OctoWow (`octowow.st/db/?<kind>=<id>`, an aowow instance — the path form silently
-    serves its homepage) index Turtle and resolve Turtle's own ids; Wowhead
+  - **Which sites cover which game.** TurtleDB (`turtledb.cthuly.com/site/<kind>/<id>.html`),
+    OctoWow (`octowow.st/db/?<kind>=<id>`, an aowow instance — the path form silently
+    serves its homepage) and CapyCraft (`database.capycraft.io/<kind>/<id>`, an NPC is a
+    `creature`; an unknown id answers 200 with "Not Found") index Turtle and resolve Turtle's own ids; Wowhead
     (`/{classic|tbc}/<kind>=<id>`) and WoW Classic DB (`/{tbc/}<kind>/<id>`) index retail
-    Classic. So the Turtle pair is offered only on a `core: "turtle"` dataset, and a
+    Classic. So the Turtle sites are offered only on a `core: "turtle"` dataset, and a
     Turtle-**custom** entity (the build-time `custom` flag, items/creatures/quests only)
     greys the retail pair with a reason instead of linking into a 404. A site with no page
     for the KIND at all is DROPPED rather than greyed — TurtleDB has no zones, and a dead

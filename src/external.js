@@ -1,7 +1,7 @@
 // "Open in ▾" — the same entity on the other WoW databases.
 //
-// Four sites, and they do NOT cover the same game. Two of them (TurtleDB, OctoWow)
-// index Turtle-WoW and resolve Turtle's own ids; two (Wowhead, WoW Classic DB) index
+// Five sites, and they do NOT cover the same game. Three of them (TurtleDB, OctoWow,
+// CapyCraft) index Turtle-WoW and resolve Turtle's own ids; two (Wowhead, WoW Classic DB) index
 // retail Classic and have never heard of anything Turtle added. An entry id is not a
 // shared namespace, so a link that merely LOOKS plausible is the failure mode here:
 // Wowhead would happily 404, and on a TBC dataset a TurtleDB link would answer about
@@ -36,6 +36,12 @@ const SITES = [
     // silently serves the homepage instead of 404ing.
     paths: { item: "item", npc: "npc", quest: "quest", spell: "spell", object: "object", faction: "faction", itemset: "itemset" },
     href: (p, id) => `https://octowow.st/db/?${p}=${id}`,
+  },
+  {
+    id: "capycraft", label: "CapyCraft", host: "database.capycraft.io", turtle: true,
+    // A server built on Turtle's data, with the same ids. The only Turtle site with zones.
+    paths: { item: "item", npc: "creature", quest: "quest", spell: "spell", object: "object", zone: "zone", faction: "faction", itemset: "item-set" },
+    href: (p, id) => `https://database.capycraft.io/${p}/${id}`,
   },
   {
     id: "wowhead", label: "Wowhead", host: "wowhead.com", turtle: false,

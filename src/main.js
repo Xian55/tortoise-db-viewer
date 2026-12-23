@@ -583,7 +583,7 @@ function addShareButton() {
   }
 }
 
-// "Open in ▾" — the same entity on TurtleDB / OctoWow / Wowhead / WoW Classic DB.
+// "Open in ▾" — the same entity on TurtleDB / OctoWow / CapyCraft / Wowhead / WoW Classic DB.
 // Kept OUT of addShareButton and run separately because it is async (it looks up the
 // Turtle-custom flag) and Share must not wait on a DB round-trip to appear.
 async function addExternalMenu() {
