@@ -394,6 +394,10 @@ export function itemIcon({ entry, name, quality, icon, count }) {
     `${iconImg(icon, "ii-img")}${n && `<span class="ii-n">${n}</span>`}</a>`;
 }
 
+export function itemSetLink({ id, name, quality, icon }) {
+  return `<a class="ilink" href="?itemset=${id}" style="color:${qualityColor(quality)}">${iconImg(icon)}${esc(name)}</a>`;
+}
+
 export function npcLink(entry, name) {
   return `<a class="ilink npc" href="?npc=${entry}">${esc(name)}</a>`;
 }

@@ -130,8 +130,17 @@ export const Q_RANDOM_QUEST = `SELECT entry FROM quests WHERE title <> '' AND hi
 // ---- item sets (name + members + set-bonus spells) ----
 export const Q_ITEM_SET = `SELECT id, name FROM item_sets WHERE id = ?1`;
 // browse: every set with a current member, + piece count and required-level span.
+// How a set shows in a list: the rarity most of its pieces have, and its helmet's icon, or
+// that of the next piece down the body, or of whatever there is.
+const SET_LOOK = `
+    (SELECT i.quality FROM items i WHERE i.set_id = s.id AND i.hidden = 0
+     GROUP BY i.quality ORDER BY COUNT(*) DESC, i.quality DESC LIMIT 1) AS quality,
+    (SELECT di.icon FROM items i JOIN item_display_info di ON di.ID = i.display_id
+     WHERE i.set_id = s.id AND i.hidden = 0 AND di.icon <> ''
+     ORDER BY CASE i.inventory_type WHEN 1 THEN 1 WHEN 3 THEN 2 WHEN 5 THEN 3 WHEN 20 THEN 3 WHEN 10 THEN 4
+       WHEN 7 THEN 5 WHEN 8 THEN 6 WHEN 6 THEN 7 WHEN 9 THEN 8 ELSE 9 END, i.item_level DESC, i.entry LIMIT 1) AS icon`;
 export const Q_BROWSE_ITEMSETS = `
-  SELECT s.id, s.name,
+  SELECT s.id, s.name, ${SET_LOOK},
     (SELECT COUNT(*) FROM items i WHERE i.set_id = s.id AND i.hidden = 0) AS pieces,
     (SELECT MIN(i.required_level) FROM items i WHERE i.set_id = s.id AND i.hidden = 0) AS minlvl,
     (SELECT MAX(i.required_level) FROM items i WHERE i.set_id = s.id AND i.hidden = 0) AS maxlvl,
@@ -264,7 +273,7 @@ export const Q_SEARCH_SUBZONES = `
   LIMIT ?3`;
 
 export const Q_SEARCH_ITEMSETS = `
-  SELECT s.id, s.name,
+  SELECT s.id, s.name, ${SET_LOOK},
     (SELECT MIN(i.allowable_class) FROM items i WHERE i.set_id = s.id AND i.hidden = 0 AND i.allowable_class > 0) AS clsmask
   FROM item_sets s
   WHERE s.name <> '' AND s.name LIKE ?1
@@ -1594,7 +1603,6 @@ export const Q_CLASS_TRAINERS = `
   SELECT c.entry, c.name, c.subname, c.level_min, c.level_max, c.team
   FROM class_trainer t JOIN creatures c ON c.entry = t.npc WHERE t.class = ?1 ORDER BY c.name`;
 export const Q_CLASS_SETS = `
-  SELECT s.id, s.name, COUNT(*) AS pieces, MIN(i.item_level) AS ilvl_min, MAX(i.item_level) AS ilvl_max, MAX(i.required_level) AS reqlvl,
-    MAX(i.quality) AS quality
+  SELECT s.id, s.name, COUNT(*) AS pieces, MIN(i.item_level) AS ilvl_min, MAX(i.item_level) AS ilvl_max, MAX(i.required_level) AS reqlvl, ${SET_LOOK}
   FROM item_sets s JOIN items i ON i.set_id = s.id AND i.hidden = 0
   GROUP BY s.id HAVING MIN(CASE WHEN i.allowable_class > 0 THEN i.allowable_class END) = ?1 ORDER BY ilvl_max DESC, s.name`;
