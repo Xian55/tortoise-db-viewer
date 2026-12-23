@@ -46,7 +46,10 @@ jobs:
         with:
           bun-version: latest
 
-      - run: bun install
+      # --ignore-scripts: the install script of better-sqlite3 (Node's SQLite; Bun has its
+      # own) began compiling from C source on the runners around 2026-11-09. That was
+      # 40-80s of a <1s install.
+      - run: bun install --ignore-scripts
 
       - name: Build SQLite database (vanilla/cmangos)
         run: bun scripts/build-db.mjs

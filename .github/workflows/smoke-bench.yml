@@ -32,7 +32,10 @@ jobs:
         with:
           bun-version: latest
 
-      - run: bun install
+      # --ignore-scripts: the install script of better-sqlite3 (Node's SQLite; Bun has its
+      # own) began compiling from C source on the runners around 2026-11-09. That was
+      # 40-80s of a <1s install.
+      - run: bun install --ignore-scripts
 
       - name: Build site
         run: bunx --bun vite build
@@ -64,7 +67,12 @@ jobs:
               # warm profiles an earlier one left behind and look faster for it. The
               # timings file is deliberately kept, so every K packs by measured time.
               rm -rf .smoke-cache/shard-* .smoke-cache/junit
-              bun run smoke -- -j "$k" > "bench-$k-$r.log" 2>&1 || echo "  K=$k run $r FAILED"
+              # A failure prints which test and its full output: the profile below is cut
+              # short, and "run 1 FAILED" on its own is a flake nobody can chase.
+              bun run smoke -- -j "$k" > "bench-$k-$r.log" 2>&1 || {
+                echo "  K=$k run $r FAILED"
+                sed -n '/SHARD RESULTS/,/TIME PROFILE/p; /full output/,$p' "bench-$k-$r.log"
+              }
               wall=$(grep -oE 'Wall [0-9.]+s \| test-time sum [0-9.]+s.*' "bench-$k-$r.log" | head -1)
               slow=$(grep -oE '^  s[0-9]+ +[0-9.]+s' "bench-$k-$r.log" | sort -k2 -rn | head -1)
               printf '%-2s %-4s %s   %s\n' "$k" "$r" "${wall:-NO RESULT}" "${slow:-}"

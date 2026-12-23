@@ -38,7 +38,10 @@ jobs:
         with:
           bun-version: latest
 
-      - run: bun install
+      # --ignore-scripts: the install script of better-sqlite3 (Node's SQLite; Bun has its
+      # own) began compiling from C source on the runners around 2026-11-09. That was
+      # 40-80s of a <1s install.
+      - run: bun install --ignore-scripts
 
       - name: Build SQLite database
         run: bun scripts/build-db.mjs
@@ -57,8 +60,8 @@ jobs:
         id: dbhash
         run: echo "hash=$(jq -r .version public/data/version.json)" >> "$GITHUB_OUTPUT"
 
-      # Brotli q10 over the ~81 MB DB is ~140s of the ~150s the upload step used to cost,
-      # and build-db is deterministic: on a code-only deploy it recompressed identical
+      # Brotli over the ~90 MB DB was ~115s of CI before Bun 1.5 rewrote its encoder (seconds
+      # now), and build-db is deterministic: on a code-only deploy it recompressed identical
       # bytes into an identical 17 MB result, every time. Measured over four consecutive
       # deploys, the DB content hash did not move once (the tooltip JSON step, gated on
       # the same content, reported "skipped" on all four).
@@ -72,19 +75,20 @@ jobs:
         uses: actions/cache@v6
         with:
           path: public/data/tortoise.sqlite.br
-          key: db-br-v1-${{ steps.dbhash.outputs.hash }}
+          key: db-br-v2-${{ steps.dbhash.outputs.hash }}
 
       # DB: immutable (cache-busted by ?v=). Pre-brotli it and store with
       # Content-Encoding: br so the browser fetch() transparently decompresses
-      # (~81 MB -> ~17 MB on the wire; OPFS still caches the full DB). Same object
+      # (~90 MB -> ~18 MB on the wire; OPFS still caches the full DB). Same object
       # key, so the client URL is unchanged. Compress via Bun's node:zlib.
-      # Quality 10, not 11: q11 costs ~3 min of CI for only ~1 MB smaller than q10
-      # (~140s) -- not worth it every deploy for a once-per-visitor, OPFS-cached
-      # download. Both stay under jsDelivr's 20 MB mirror limit.
+      # Quality 11, like the other datasets. It used to be 10 because q11 cost minutes for
+      # ~1 MB; measured on the same 94 MB file, Bun 1.4.4 -> 1.5.0: q10 105.0s/19.05 MB ->
+      # 2.9s/18.09 MB, q11 131.2s/18.04 MB -> 4.5s/17.84 MB. Must stay under jsDelivr's
+      # 20 MB mirror limit.
       - name: Compress DB (content changed only)
         if: steps.brcache.outputs.cache-hit != 'true'
         run: |
-          bun -e 'import {brotliCompressSync,constants} from "node:zlib"; import {readFileSync,writeFileSync} from "node:fs"; const i=readFileSync("public/data/tortoise.sqlite"); const o=brotliCompressSync(i,{params:{[constants.BROTLI_PARAM_QUALITY]:10,[constants.BROTLI_PARAM_SIZE_HINT]:i.length}}); writeFileSync("public/data/tortoise.sqlite.br",o); console.log("brotli",i.length,"->",o.length);'
+          bun -e 'import {brotliCompressSync,constants} from "node:zlib"; import {readFileSync,writeFileSync} from "node:fs"; const i=readFileSync("public/data/tortoise.sqlite"); const o=brotliCompressSync(i,{params:{[constants.BROTLI_PARAM_QUALITY]:11,[constants.BROTLI_PARAM_SIZE_HINT]:i.length}}); writeFileSync("public/data/tortoise.sqlite.br",o); console.log("brotli",i.length,"->",o.length);'
 
       - name: Upload DB to Cloudflare R2
         env:
@@ -296,34 +300,14 @@ jobs:
       # these tiny per-entity files; bundling them (on top of the ~95k OG stubs)
       # pushed the artifact past ~170k files, which GitHub Pages' deploy file-sync
       # ("syncing_files") consistently fails on. The embed widget (tw-power.js)
-      # fetches them from R2 by default. --size-only so a fresh checkout's re-stamped
-      # mtimes don't re-upload every file each deploy.
+      # fetches them from R2 by default. sync-json.mjs sends only files whose content differs
+      # from R2's; past --budget it stops cleanly and the next deploy continues.
       - name: Upload tooltip JSON to Cloudflare R2
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
-        run: |
-          # Hash-gate: build-tooltips writes tt/manifest.json {count,hash,version}.
-          # Compare the local hash against the one already on R2 (read via the S3 API,
-          # NOT the cached public URL, so it's authoritative) and skip the 74k-file
-          # sync when tt is unchanged. Self-healing: a missing/differing R2 manifest
-          # (first run, wiped bucket) falls through to a full sync.
-          LOCAL_HASH=$(jq -r .hash tt-json/tt/manifest.json 2>/dev/null || echo "")
-          R2_HASH=$(aws s3 cp s3://tortoise-db-viewer/tt/manifest.json - \
-            --endpoint-url "$R2_ENDPOINT" 2>/dev/null | jq -r .hash 2>/dev/null || echo "")
-          if [ -n "$LOCAL_HASH" ] && [ "$LOCAL_HASH" = "$R2_HASH" ]; then
-            echo "tt unchanged (hash=$LOCAL_HASH) -- skipping R2 sync"
-            exit 0
-          fi
-          echo "tt changed (local=$LOCAL_HASH r2=${R2_HASH:-none}) -- syncing to R2"
-          aws configure set default.s3.max_concurrent_requests 64
-          aws configure set default.s3.max_queue_size 10000
-          aws s3 sync tt-json/tt s3://tortoise-db-viewer/tt \
-            --endpoint-url "$R2_ENDPOINT" \
-            --content-type application/json --size-only --no-progress \
-            --cache-control "public,max-age=86400" --delete
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: bun scripts/sync-json.mjs tt-json/tt tt --budget 600
 
       # Wowhead-style JSON API (scripts/build-api.mjs): richer per-entity JSON (full
       # page data + rendered tooltipHtml) served from R2 at api.tortoiseclothing.org.
@@ -355,27 +339,10 @@ jobs:
 
       - name: Upload API JSON to Cloudflare R2
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
-        run: |
-          # Hash-gate against the authoritative R2 manifest (S3 API, not the CDN) so an
-          # unchanged API skips the big sync. Self-healing on a missing R2 manifest.
-          LOCAL_HASH=$(jq -r .hash api-json/api/manifest.json 2>/dev/null || echo "")
-          R2_HASH=$(aws s3 cp s3://tortoise-db-viewer/api/manifest.json - \
-            --endpoint-url "$R2_ENDPOINT" 2>/dev/null | jq -r .hash 2>/dev/null || echo "")
-          if [ -n "$LOCAL_HASH" ] && [ "$LOCAL_HASH" = "$R2_HASH" ]; then
-            echo "api unchanged (hash=$LOCAL_HASH) -- skipping R2 sync"
-            exit 0
-          fi
-          echo "api changed (local=$LOCAL_HASH r2=${R2_HASH:-none}) -- syncing to R2"
-          aws configure set default.s3.max_concurrent_requests 64
-          aws configure set default.s3.max_queue_size 10000
-          aws s3 sync api-json/api s3://tortoise-db-viewer/api \
-            --endpoint-url "$R2_ENDPOINT" \
-            --content-type application/json --size-only --no-progress \
-            --cache-control "public,max-age=86400" --delete
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: bun scripts/sync-json.mjs api-json/api api --budget 600
 
       # The DB, zone maps and minimap tiles are all served from R2 (VITE_ASSETS_BASE)
       # in production, but Vite copies public/ into dist -- so they'd ship redundantly

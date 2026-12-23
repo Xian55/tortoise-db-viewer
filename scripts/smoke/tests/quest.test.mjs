@@ -2,7 +2,7 @@
 // embed, video link, quest chain (branches/merges), zone chain, NPC/kill locations,
 // required drops, quest map (single/multi/bounds), object + rep links, origin badge.
 import { page, nav, T, smoke } from "../harness.mjs";
-import { testBrowse, testShareButton, testLocationSubzoneLink } from "./_shared.mjs";
+import { testBrowse, testShareButton, testLocationSubzoneLink, waitMapStill } from "./_shared.mjs";
 
 // quest detail: header + tabs (givers/objectives/rewards) + sortable pane + desc.
 async function testQuest(id, expectName) {
@@ -225,7 +225,9 @@ async function testQuestMapBounds(id) {
       if (b) b.click();
     }, zoneBtns[i]);
     await page.waitForSelector("#zonemap .leaflet-image-layer", { timeout: T }).catch(() => {});
-    await new Promise((r) => setTimeout(r, 350)); // let fitBounds settle before measuring
+    await waitMapStill(() => page.$eval("#zonemap .leaflet-image-layer", (e) => {   // fitBounds
+      const r = e.getBoundingClientRect(); return [r.left, r.top, r.width];
+    }));
     const res = await page.evaluate(() => {
       const img = document.querySelector("#zonemap .leaflet-image-layer");
       if (!img) return null;
@@ -252,8 +254,8 @@ async function testQuestObjectLink(id) {
   await page.evaluate(() => { const b = [...document.querySelectorAll(".tab")].find((t) => /Required items/.test(t.textContent)); if (b) b.click(); });
   await page.waitForSelector(".tabpane:not(.hidden) .grouprow", { timeout: T }).catch(() => {});
   await page.evaluate(() => { const g = document.querySelector(".tabpane:not(.hidden) .grouprow"); if (g) g.click(); }); // expand
-  await new Promise((r) => setTimeout(r, 200));
-  const objLink = (await page.$(".tabpane:not(.hidden) a.ilink.object[href*='object=']")) !== null;
+  const objLink = await page.waitForSelector(".tabpane:not(.hidden) a.ilink.object[href*='object=']", { timeout: T })
+    .then(() => true).catch(() => false);
   console.log(`quest-object-link ${id}: objLink=${objLink}`);
   return objLink;
 }

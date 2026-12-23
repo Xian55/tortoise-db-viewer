@@ -1,4 +1,5 @@
 import { page, nav, T, smoke } from "../harness.mjs";
+import { waitStable } from "./_shared.mjs";
 
 // Objects browse: interactive gameobjects (harvest nodes/chests/quest objects),
 // name-grouped, with a Spawns column and links to the object detail page.
@@ -30,7 +31,10 @@ async function testObject(id, expectName, expectItem) {
   const active = await page.$$eval("#objzoneswitch button.active", (b) => b.length).catch(() => 0);
   const src1 = await page.$eval("#zonemap .leaflet-image-layer", (e) => e.getAttribute("src")).catch(() => "");
   await page.evaluate(() => { const b = [...document.querySelectorAll("#objzoneswitch button")].find((x) => !x.classList.contains("active")); if (b) b.click(); });
-  await new Promise((r) => setTimeout(r, 400));
+  await page.waitForFunction((s) => {
+    const e = document.querySelector("#zonemap .leaflet-image-layer");
+    return e && e.getAttribute("src") !== s;
+  }, { timeout: T }, src1).catch(() => {});             // src1 === src2 below reports it
   const src2 = await page.$eval("#zonemap .leaflet-image-layer", (e) => e.getAttribute("src")).catch(() => "");
   console.log(`object ${id}: name="${name}" tabs=[${tabList.join(", ")}] map=${hasMap} zones=${zones} active=${active} switched=${src1 !== src2} items=${items.slice(0, 3).join(",")}`);
   return name.includes(expectName) && tabList.some((t) => t.includes("Contains")) && hasMap
@@ -45,8 +49,7 @@ async function testObject(id, expectName, expectItem) {
 async function testObjectFocusZone(id, areaid) {
   await nav(`?object=${id}&fz=${areaid}`);
   await page.waitForSelector("#zonemap .leaflet-image-layer", { timeout: T });
-  await new Promise((r) => setTimeout(r, 300));
-  const src = await page.$eval("#zonemap .leaflet-image-layer", (e) => e.getAttribute("src"));
+  const src = await waitStable(() => page.$eval("#zonemap .leaflet-image-layer", (e) => e.getAttribute("src"))) || "";
   const active = await page.$eval("#objzoneswitch button.active", (e) => e.textContent.trim()).catch(() => "");
   console.log(`object-focus-zone ${id}&fz=${areaid}: map=${src} active="${active}"`);
   return src.includes(`/${areaid}.webp`);

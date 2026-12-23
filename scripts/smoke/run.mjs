@@ -3,17 +3,18 @@
 // (SMOKE_USER_DATA_DIR) -> its own OPFS -> no shared SAHPool lock, so they run truly in
 // parallel and the DB is downloaded once per profile (then reused across runs).
 //
-// bun 1.4 added `bun test --parallel`, and it does NOT replace this, for a reason worth
+// `bun test --parallel` (1.4, re-checked on 1.5) does NOT replace this, for a reason worth
 // writing down because the flag looks like an exact fit. --parallel implies --isolate:
 // each test FILE gets a fresh global, so the beforeAll/afterAll that setup.mjs registers
 // from the --preload run once per FILE rather than once per process -- i.e. Chrome would
-// be launched and torn down 18 times instead of K. `--no-isolate` shares the module
+// be launched and torn down once per file instead of K times. 1.5's `--isolate=modules`
+// keeps the global but still runs the hooks per file. `--no-isolate` shares the module
 // registry back (measured: the preload module itself does then run once per worker) but
 // the root hooks still fire per file, and the workers exit without running any
 // beforeExit/exit/SIGTERM handler, so there is no place left to close the browser. What
 // IS worth taking from 1.4 is --timings: see the shard-balancing block below.
 //
-//   node scripts/smoke/run.mjs                 # boot a preview server, shard across ~cpu-2 procs
+//   node scripts/smoke/run.mjs                 # boot a preview server, shard across up to 8 procs
 //   node scripts/smoke/run.mjs -j 6            # 6 shards
 //   node scripts/smoke/run.mjs item quest      # only modules whose filename matches
 //   SMOKE_BASE=http://host/ node .../run.mjs   # use an already-running server (no boot)
@@ -85,6 +86,16 @@ let files = readdirSync(TESTS_DIR)
 if (filters.length) files = files.filter((f) => filters.some((s) => path.basename(f).toLowerCase().includes(s)));
 if (!files.length) { console.error(`No test files match [${filters.join(", ")}] in ${TESTS_DIR}`); process.exit(1); }
 
+// --- no wall-clock waits ---
+// A sleep in a test is a bet on how fast the machine is, and the deploy gate loses it: two
+// tests that timed the turntable against the clock failed a deploy on 2026-12-19 and passed
+// on the re-run. So it is refused here rather than left to review. What to use instead --
+// a state, waitStable(), frames(n), withFrameClock() -- is in tests/CLAUDE.md.
+const sleeps = readdirSync(TESTS_DIR).filter((f) => f.endsWith(".mjs")).flatMap((f) =>
+  readFileSync(path.join(TESTS_DIR, f), "utf8").split("\n").flatMap((line, i) =>
+    (/\b(setTimeout|setInterval|waitForTimeout)\s*\(|\bBun\.sleep/.test(line.replace(/\/\/.*/, "")) ? [`  ${f}:${i + 1}  ${line.trim()}`] : [])));
+if (sleeps.length) { console.error(`Wall-clock wait in a smoke test (see tests/CLAUDE.md, "Waiting"):\n${sleeps.join("\n")}`); process.exit(1); }
+
 // --- shard balancing ---
 // The wall time of the whole suite is the busy time of its SLOWEST shard, so how the
 // files are split is the only lever the runner itself has. File size was a proxy for
@@ -112,7 +123,12 @@ const median = measured.length ? measured[measured.length >> 1] : 0;
 const weightOf = (f) => (measured.length ? (timings.get(path.basename(f)) ?? median) : sizes.get(f));
 files.sort((a, b) => (weightOf(b) - weightOf(a)) || (sizes.get(b) - sizes.get(a)));
 
-const cap = jobs || Math.max(1, Math.min(files.length, (os.cpus().length || 4) - 2));
+// Never more than 8 by default. The shards contend for one GPU and one set of memory
+// channels, so past that each extra Chrome slows the others by more than it takes on.
+// Measured on a 24-thread box: K=19 19.1s (121s of total work), K=12 15.0s (75s),
+// K=8 13.3s (58s). `-j N` still overrides.
+const MAX_SHARDS = 8;
+const cap = jobs || Math.max(1, Math.min(files.length, MAX_SHARDS, (os.cpus().length || 4) - 2));
 const K = Math.min(cap, files.length);
 const shards = Array.from({ length: K }, () => []);
 const load = new Array(K).fill(0);
@@ -182,7 +198,7 @@ async function ensureServer() {
   const proc = spawn("bunx", ["vite", "preview", "--port", String(PORT), "--strictPort"], { shell: true, stdio: "ignore" });
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, 100));
     if (await ping(DEFAULT_BASE)) { console.log(`[server] up at ${DEFAULT_BASE}`); return { base: DEFAULT_BASE, proc }; }
   }
   killTree(proc);
