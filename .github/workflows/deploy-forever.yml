@@ -1,0 +1,124 @@
+name: Deploy WoW Forever dataset
+
+# Builds ONLY the WoW: Forever dataset DB and uploads it to R2 under the data-forever/
+# prefix. Same shape as deploy-cmangos.yml, with two steps in front of the build:
+#
+#   fetch-forever.mjs          the game client's tables from wago.tools (CSV) + the newest
+#                              QuestieDB release
+#   build-forever-source.mjs   lays both over cMaNGOS's Classic DB (the world the game
+#                              started from) into a database build-db can read
+#
+# and one behind it: check-forever.mjs, which refuses a database that lost something. Nobody
+# looks at these builds before they go live -- watch-forever.yml starts one whenever the game
+# or Questie moves.
+#
+# Rollout: run one normal `main` deploy first (ships the frontend, the /forever app shell and
+# VITE_DATA_BASE_FOREVER), THEN run this once to populate R2.
+
+on:
+  workflow_dispatch:
+    inputs:
+      accept_smaller:
+        description: "Publish even if there is less in it than in the live one (the game really removed things)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-forever
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout site
+        uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      # --ignore-scripts: see deploy-cmangos.yml
+      - run: bun install --ignore-scripts
+
+      - name: Which versions are out
+        id: v
+        run: |
+          v=$(bun scripts/fetch-forever.mjs --check)
+          echo "$v"
+          echo "build=$(jq -r .build <<<"$v")" >> "$GITHUB_OUTPUT"
+          echo "questie=$(jq -r .questie <<<"$v")" >> "$GITHUB_OUTPUT"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      # wago.tools asks callers to keep an export rather than ask for it again, and a new
+      # Questie release does not change the client tables.
+      - name: Keep the client tables between runs
+        uses: actions/cache@v6
+        with:
+          path: |
+            .cache/forever/db2
+            .cache/forever/source.json
+          key: forever-tables-${{ steps.v.outputs.build }}-${{ hashFiles('scripts/fetch-forever.mjs') }}
+
+      - name: Download client tables + QuestieDB
+        run: bun scripts/fetch-forever.mjs --build "$BUILD" --questie "$QUESTIE"
+        env:
+          BUILD: ${{ steps.v.outputs.build }}
+          QUESTIE: ${{ steps.v.outputs.questie }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: Download cmangos Classic SQLite DB
+        run: |
+          curl -fL -o classic-sqlite-db.zip \
+            https://github.com/cmangos/classic-db/releases/latest/download/classic-sqlite-db.zip
+          unzip -o classic-sqlite-db.zip classicmangos.sqlite -d cmangos-db
+
+      - name: Lay them over each other
+        run: bun scripts/build-forever-source.mjs
+        env:
+          CMANGOS_DB: cmangos-db/classicmangos.sqlite
+
+      - name: Build SQLite database (forever)
+        run: bun scripts/build-db.mjs
+        env:
+          SQL_SOURCE: cmangos
+          EXPANSION: forever
+          CMANGOS_DB: .cache/forever/forever.sqlite
+          CMANGOS_DBC: .cache/forever/dbc.json
+          CLIENT_DATA_DIR: .cache/forever/client
+          ZONES_FILE: .cache/forever/zones.json
+          DATA_SUBDIR: data-forever
+
+      - name: Fit to publish?
+        run: |
+          curl -fsS -o live-counts.json "$LIVE/data-forever/counts.json" || echo "nothing live to compare with"
+          [ "$ACCEPT_SMALLER" = true ] && rm -f live-counts.json
+          bun scripts/check-forever.mjs --before live-counts.json
+        env:
+          LIVE: ${{ vars.ASSET_BASE_URL || 'https://pub-aedb97cad2314db2a24aed17421e1254.r2.dev' }}
+          ACCEPT_SMALLER: ${{ inputs.accept_smaller }}
+
+      # Same brotli + R2 layout as the other datasets. DB is immutable (cache-busted by ?v=);
+      # version.json is no-store so a new hash is picked up immediately, and goes last so it
+      # never names a DB that is not there yet.
+      - name: Upload forever DB to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+        run: |
+          bun -e 'import {brotliCompressSync,constants} from "node:zlib"; import {readFileSync,writeFileSync} from "node:fs"; const i=readFileSync("public/data-forever/tortoise.sqlite"); const o=brotliCompressSync(i,{params:{[constants.BROTLI_PARAM_QUALITY]:11,[constants.BROTLI_PARAM_SIZE_HINT]:i.length}}); writeFileSync("public/data-forever/tortoise.sqlite.br",o); console.log("brotli",i.length,"->",o.length);'
+          aws s3 cp public/data-forever/tortoise.sqlite.br s3://tortoise-db-viewer/data-forever/tortoise.sqlite \
+            --endpoint-url "$R2_ENDPOINT" \
+            --content-type application/octet-stream \
+            --content-encoding br
+          for f in counts version; do
+            aws s3 cp public/data-forever/$f.json s3://tortoise-db-viewer/data-forever/$f.json \
+              --endpoint-url "$R2_ENDPOINT" \
+              --content-type application/json --cache-control "no-store"
+          done

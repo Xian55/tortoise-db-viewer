@@ -4,7 +4,8 @@
 // { itemId, obtained } } }. Everything persists to localStorage -- there is no
 // backend -- so loadouts survive reloads on this browser.
 import { query, queryOne } from "./db.js";
-import { EXPANSION } from "./config.js";
+import { ARMORY_BASE, EXPANSION } from "./config.js";
+import { ARMORY_REGIONS, armoryRef, armoryUrl, fetchArmory } from "./armory.js";
 import { qItemsIn, qItemStatsIn, qEnchantsIn, qRandomSuffixIn, qItemSocketsIn, qEnchantTextIn, qItemSearchInv, qInstanceDropsIn, qDressItemsIn, Q_ITEM_SET, Q_ITEMSET_BONUSES, Q_ITEMSET_MEMBERS } from "./queries.js";
 import { itemLink, questLink, spellLink, sourceTags, dungeonLink, npcLink, pct, iconImg, qualityColor, resolveSpellText, esc } from "./render.js";
 import { ftsQuery, trigramQuery } from "./search.js";
@@ -718,6 +719,15 @@ export function showCharacters(navigate) {
       <a class="ext" href="https://github.com/Xian55/GearExport" target="_blank" rel="noopener">GearExport</a> addon's JSON.</p>
     <div class="char-toolbar"><button type="button" class="btn" id="charNew">+ New character</button></div>
     <ul class="char-list">${rows}</ul>
+    ${ARMORY_BASE ? `<form class="char-import" id="armoryForm">
+      <b>Import from the Armory</b>
+      <div class="char-import-actions">
+        <select id="armoryRegion" aria-label="Region">${ARMORY_REGIONS.map((r) => `<option value="${r}">${r.toUpperCase()}</option>`).join("")}</select>
+        <input id="armoryName" type="text" autocomplete="off" spellcheck="false" aria-label="Character" placeholder="First and last name, or an Armory link">
+        <button type="submit" class="btn">Look up</button>
+      </div>
+      <span class="muted" id="armoryMsg" role="status"></span>
+    </form>` : ""}
     <details class="char-import"${chars.length ? "" : " open"}>
       <summary>Import GearExport JSON</summary>
       <textarea id="charJson" rows="10" spellcheck="false" placeholder='[{"name":"My Gear","slots":{"Head":{"itemId":83216,"obtained":true}, ...}}]'></textarea>
@@ -731,6 +741,12 @@ export function showCharacters(navigate) {
     const ch = { id: newId(), name: "New character", slots: {} };
     upsert(ch); navigate(`?character=${ch.id}`);
   };
+  app.querySelector("#armoryForm")?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const ref = armoryRef(app.querySelector("#armoryName").value, app.querySelector("#armoryRegion").value);
+    if (ref) navigate(`?armory=${ref}`);
+    else app.querySelector("#armoryMsg").textContent = "Type a first and a last name, like Mandarin Blackbeard, or paste the character's Armory link.";
+  });
   app.querySelector("#charImport").onclick = () => {
     const raw = app.querySelector("#charJson").value.trim();
     const msg = app.querySelector("#charImportMsg");
@@ -794,7 +810,7 @@ export async function showCharacter(idOrChar, navigate) {
   }
   {
     const bonusIds = [...new Set([...socketMap.values()].map((r) => r.bonus).filter(Boolean))];
-    const want = [...new Set([...gemIds, ...bonusIds])];
+    const want = [...new Set([...gemIds, ...bonusIds, ...enchIds])]; // a worn enchant is the same kind of row
     if (want.length) {
       try {
         for (const r of await query(qEnchantTextIn(want.length), want)) {
@@ -857,6 +873,8 @@ export async function showCharacter(idOrChar, navigate) {
       if (bonus) for (const k in bonus) statTotals[k] = (statTotals[k] || 0) + bonus[k];
       const gemSt = slotGemStats(s.k); // socketed gems + an earned socket bonus
       if (gemSt) for (const k in gemSt) statTotals[k] = (statTotals[k] || 0) + gemSt[k];
+      const enchSt = gemMap.get(ch.slots[s.k].enchantId)?.stats;
+      if (enchSt) for (const k in enchSt) statTotals[k] = (statTotals[k] || 0) + enchSt[k];
     }
   }
 
@@ -978,7 +996,9 @@ export async function showCharacter(idOrChar, navigate) {
       <button type="button" class="btn" id="charExport">Export JSON</button>
       <span class="muted" id="charMsg"></span>
     </div>
-    ${shared ? `<p class="muted char-shared-note">Viewing a shared build. Edits won't stick — click <b>★ Save to my characters</b> to keep it.</p>` : ""}
+    ${shared ? `<p class="muted char-shared-note">${ch.armory
+    ? `From the <a class="ext" href="${armoryUrl(ch.armory)}" target="_blank" rel="noopener">Armory</a>${ch.ruleset ? ` (${esc(ch.ruleset)})` : ""}, as of the last logout.`
+    : "Viewing a shared build."} Edits won't stick — click <b>★ Save to my characters</b> to keep it.</p>` : ""}
     ${summary}
     ${setsHtml}
     <div class="gear-bar">
@@ -1095,7 +1115,7 @@ export async function showCharacter(idOrChar, navigate) {
   });
   // save a shared loadout into this browser's characters
   app.querySelector("#charSave")?.addEventListener("click", () => {
-    const copy = { ...ch, id: newId() }; delete copy._shared;
+    const copy = { ...ch, id: newId() }; delete copy._shared; delete copy.ruleset;
     upsert(copy); navigate(`?character=${copy.id}`);
   });
   // two-click delete (no confirm())
@@ -1228,6 +1248,25 @@ export async function showCharacter(idOrChar, navigate) {
     pop.querySelector(".slot-cancel").onclick = closePop;
   }; });
   app.querySelectorAll(".slot-clr").forEach((b) => { b.onclick = () => { if (ch.slots) delete ch.slots[b.dataset.slot]; save(); reload(); }; });
+}
+
+// ---- a character of Blizzard's armory (?armory=eu/first-last) ----
+// The two sides of the Skyborne are races of their own in the game, past what our race bits
+// hold (raceMask in scripts/build-forever-source.mjs).
+const ARMORY_RACE = { 95: 9, 96: 10 };
+export async function showArmory(text, navigate) {
+  const app = document.getElementById("app"), at = location.search;
+  const fail = (why) => { app.innerHTML = `<div class="chars"><h1>Character not found</h1><p>${esc(why)}</p><p><a class="nav" href="?characters">← All characters</a></p></div>`; };
+  const ref = armoryRef(text);
+  if (!ARMORY_BASE) return fail("The Armory lookup is not available here.");
+  if (!ref) return fail("This link names no character.");
+  app.innerHTML = `<div class="loading">Asking Blizzard's Armory…</div>`;
+  let got;
+  try { got = await fetchArmory(ARMORY_BASE, ref); }
+  catch (e) { if (location.search === at) fail(e.message); return; }
+  if (location.search !== at) return; // the visitor went elsewhere meanwhile
+  const race = RACES.find((r) => r.id === (ARMORY_RACE[got.raceId] || got.raceId))?.bit;
+  return showCharacter({ ...normalize({ ...got, race: race || got.race }), id: "shared", _shared: true, armory: ref, ruleset: got.ruleset }, navigate);
 }
 
 // ---- shareable loadout links (?loadout=<b64url>) ----

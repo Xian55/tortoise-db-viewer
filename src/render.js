@@ -1,9 +1,9 @@
 import {
   QUALITY, ITEM_CLASS, WEAPON_SUBCLASS, ARMOR_SUBCLASS, CONTAINER_SUBCLASS, INV_TYPE, STAT_TYPE,
   BONDING, DMG_SCHOOL, SPELL_TRIGGER, RESISTANCES, ITEM_SOURCE, REP_STANDING, POWER_TYPE, classRestrictions, setClassMask, money,
-  PROFESSION_LABEL, SOCKET_HEX, socketColorName,
+  PROFESSION_LABEL, SOCKET_HEX, socketColorName, alwaysOn,
 } from "./constants.js";
-import { OWN_MODEL_THUMBS, WEBTHUMB_BRANCH } from "./config.js";
+import { OWN_MODEL_THUMBS, RETAIL, WEBTHUMB_BRANCH } from "./config.js";
 // skill_id -> name for item equip requirements (professions + a few non-profession skills).
 const REQ_SKILL_LABEL = { ...PROFESSION_LABEL, 762: "Riding", 433: "Cooking", 129: "First Aid" };
 
@@ -36,11 +36,12 @@ export function sourceTags(csv) {
 // and that cross-origin redirect is what trips ORB / "CORS" console warnings on the
 // icon <img>. Pointing straight at the target skips the redirect (both hops send
 // Access-Control-Allow-Origin: *, so the image loaded either way -- this quiets it).
-const ICON_BASE = "https://render.worldofwarcraft.com/us/icons/56";
+// Forever's newest icons are on Wowhead's server first (a file name's spaces are dashes there).
+const ICON_BASE = RETAIL ? "https://wow.zamimg.com/images/wow/icons/large" : "https://render.worldofwarcraft.com/us/icons/56";
 const PLACEHOLDER = "inv_misc_questionmark";
 
 export function iconUrl(name) {
-  return `${ICON_BASE}/${(name || PLACEHOLDER).toLowerCase()}.jpg`;
+  return `${ICON_BASE}/${(name || PLACEHOLDER).toLowerCase().replaceAll(" ", "-")}.jpg`;
 }
 
 // Turtle custom icons (not on Blizzard's CDN) are shipped as one sprite-sheet.
@@ -277,12 +278,17 @@ export function renderTooltip(it, { spellMap = new Map(), linkSpells = false, se
     line(`Requires: ${factionLink(it.required_reputation_faction, it.req_rep_faction)}${rep ? " – " + rep : ""}`, "tt-req");
   }
 
-  // spell effects (green)
+  // spell effects (green). An equip spell that only holds in some place has no text of its own:
+  // the line before it ("doubled in swamps") has told it already.
+  const equip = [1, 2, 3, 4, 5].filter((i) => it[`spellid_${i}`] && it[`spelltrigger_${i}`] === 1);
+  const told = {};
+  alwaysOn(equip.map((i) => spellMap.get(it[`spellid_${i}`])?.description)).forEach((on, n) => { told[equip[n]] = !on; });
   for (let i = 1; i <= 5; i++) {
     const sid = it[`spellid_${i}`];
     const trig = it[`spelltrigger_${i}`];
     if (!sid) continue;
     const sp = spellMap.get(sid);
+    if (trig === 1 && sp && told[i]) continue;
     const label = SPELL_TRIGGER[trig] || "";
     const txt = sp ? resolveSpellText(sp.description || sp.auraDescription, sp) : "";
     const body = txt || (sp && sp.name) || "";

@@ -5,10 +5,10 @@ import { qualityColor, renderTooltip, tabs, itemLink, itemSetLink, npcLink, dung
 import { createTable } from "./table.js";
 import { rewardCols, withRewards } from "./questcols.js";
 import { entityPage, factCard, copyBtn, tabLink, many } from "./entity.js";
-import { CREATURE_TYPE, CREATURE_RANK, PROFESSION_LABEL, QUEST_TYPE, REP_STANDING, REP_TO_STANDING, REP_EXALTED, repStandingReached, CONTINENT, GAMEOBJECT_TYPE, INV_TYPE, QUALITY, ITEM_CLASS, itemSubtype, questZoneLabel, classRestrictions, setClassMask, raceRestrictions, questTeam, npcRoles, DMG_SCHOOL, RESISTANCES, SPELL_SCHOOL, POWER_TYPE, SPELL_DISPEL, SPELL_MECHANIC, SPELL_EFFECT, SPELL_AURA, SPELL_FLAGS, GEAR_STAT_LABEL, GEAR_CRITERIA, MAX_SKILL, skinningReq } from "./constants.js";
+import { CREATURE_TYPE, CREATURE_RANK, PROFESSION_LABEL, QUEST_TYPE, REP_STANDING, REP_TO_STANDING, REP_EXALTED, repStandingReached, CONTINENT, GAMEOBJECT_TYPE, INV_TYPE, QUALITY, ITEM_CLASS, itemSubtype, questZoneLabel, classRestrictions, setClassMask, raceRestrictions, questTeam, npcRoles, DMG_SCHOOL, RESISTANCES, SPELL_SCHOOL, POWER_TYPE, SPELL_DISPEL, SPELL_MECHANIC, SPELL_EFFECT, SPELL_AURA, SPELL_FLAGS, GEAR_STAT_LABEL, GEAR_CRITERIA, MAX_SKILL, skinningReq, originTag, CHANCE, WORLD } from "./constants.js";
 import { showBrowse } from "./browse.js";
 import { selbarHtml, updateSelbar, wireSelbar } from "./selbar.js";
-import { showCharacters, showCharacter, showSharedLoadout } from "./character.js";
+import { showCharacters, showCharacter, showSharedLoadout, showArmory } from "./character.js";
 import { showWeightSets, showSharedWeightSet } from "./weightsets.js";
 import { externalMenuHtml, wireExternalMenu, chatMacro, chatButtonHtml, wireChatButton, copyFeedback } from "./external.js";
 import { initHovercards } from "./hovercard.js";
@@ -16,7 +16,7 @@ import { runSearch, initSearchDropdown, ftsQuery } from "./search.js";
 import { DRESS_SLOT, HAND_BY_INV } from "./chargear.js";
 import { appearancePicker, readAppearance, appearanceParams, rememberAppearance, recallAppearance }
   from "./appearance.js";
-import { ASSETS_BASE, MAPS_BASE, MAPS_BASE_MAIN, MINIMAP_BASE, MAP_SUB, DATA_BASE, API_BASE, MODEL_THUMBS_BASE, OWN_ITEM_MODELS, resolveOrigins, DATASET, DATASETS, EXPANSION, OG_BASE, HAS_OG_API, getAtlasUrls } from "./config.js";
+import { ASSETS_BASE, MAPS_BASE, MAPS_BASE_MAIN, MINIMAP_BASE, MINIMAP_SUB, zoneArt, dungeonPicture, DATA_BASE, API_BASE, MODEL_THUMBS_BASE, OWN_ITEM_MODELS, RETAIL, resolveOrigins, DATASET, DATASETS, EXPANSION, OG_BASE, HAS_OG_API, getAtlasUrls } from "./config.js";
 import { buildNavHtml, wireNav, closeNav } from "./nav.js";
 import { buildQuestMap } from "./questmap.js";
 import { showLeveling, showGuide } from "./guide.js";
@@ -33,7 +33,7 @@ import { soundPlayer, wireAudio, stopAudio, fmtDur } from "./audio.js";
 // Turtle main/dev use the base minimap.json. import.meta.glob tolerates a dataset that
 // ships no manifest (falls back to the base).
 const MINIMAP_MANIFESTS = import.meta.glob("../scripts/data/minimap*.json", { eager: true, import: "default" });
-const minimapManifest = MINIMAP_MANIFESTS[`../scripts/data/minimap${MAP_SUB}.json`] || MINIMAP_MANIFESTS["../scripts/data/minimap.json"];
+const minimapManifest = MINIMAP_MANIFESTS[`../scripts/data/minimap${MINIMAP_SUB}.json`] || MINIMAP_MANIFESTS["../scripts/data/minimap.json"];
 
 // CreatureSoundData slot -> the category it belongs to, wowhead-style. Derived from the
 // slot rather than SoundEntries.type, which is a playback flag (2D/3D/looping) and says
@@ -233,7 +233,7 @@ document.addEventListener("click", (e) => {
   const ds = document.getElementById("dsToggle");
   if (ds) {
     ds.innerHTML = DATASETS.map((d) =>
-      `<a data-ds="${d.id}" class="ds-btn" href=""${d.title ? ` title="${esc(d.title)}"` : ""}>${esc(d.label)}</a>`
+      `<a data-ds="${d.id}" class="ds-btn" href=""${d.title ? ` title="${esc(d.title)}" aria-label="${esc(d.title)}"` : ""}>${esc(d.label)}</a>`
     ).join("");
     ds.querySelector(`[data-ds="${DATASET}"]`)?.classList.add("on"); // active side (fixed per load)
   }
@@ -516,6 +516,7 @@ function route() {
   else if (params.get("profplan") !== null) return showProfPlan(params.get("profplan"));
   else if (params.get("talents") !== null) return showTalents(params.get("talents"));
   else if (params.get("dressing") !== null) return showDressingRoom(params, navigate);
+  else if (params.get("armory")) return showArmory(params.get("armory"), navigate);
   else if (params.get("loadout")) return showSharedLoadout(params.get("loadout"), navigate);
   else if (params.get("character")) return showCharacter(params.get("character"), navigate);
   else if (params.get("characters") !== null) return showCharacters(navigate);
@@ -701,7 +702,7 @@ function showHome() {
   app.innerHTML = `<div class="home">
     <div class="home-hero">
       <h1>Tortoise-WoW Database</h1>
-      <p class="home-tag">Everything in Turtle-WoW's world — items, NPCs, quests, spells, zones — queried right in your browser. Plus planners for your gear and talents.</p>
+      <p class="home-tag">Everything in ${WORLD} — items, NPCs, quests, spells, zones — queried right in your browser. Plus planners for your gear and talents.</p>
     </div>
 
     ${section("Plan your character", [
@@ -730,12 +731,12 @@ function showHome() {
     ${section("Maps & travel", [
       card("?dungeons", "inv_misc_key_11", "Dungeons & Raids", "Instance maps, bosses, and loot."),
       card("?worldmap", "inv_misc_spyglass_02", "World Map", "Seamless continent minimap with spawns."),
-      card("?flights", "ability_mount_gryphon_01", "Flight Paths", "Every flight master and route."),
-      card("?guides", "inv_misc_book_09", "Leveling Guides", "Step-by-step zone routes."),
+      RETAIL ? "" : card("?flights", "ability_mount_gryphon_01", "Flight Paths", "Every flight master and route."),
+      RETAIL ? "" : card("?guides", "inv_misc_book_09", "Leveling Guides", "Step-by-step zone routes."),
       card("?random", "inv_misc_orb_04", "Random Item", "Roll the dice on a random item."),
       card("?icons", "inv_misc_gem_variety_01", "Icons", "Every item & spell icon."),
-      card("?voicelines", "inv_misc_horn_01", "Voice Lines", "Hear what they say — with transcripts."),
-      card("?sounds", "inv_misc_drum_02", "Sounds", "Every extracted sound — music, ambience, voices."),
+      RETAIL ? "" : card("?voicelines", "inv_misc_horn_01", "Voice Lines", "Hear what they say — with transcripts."),
+      RETAIL ? "" : card("?sounds", "inv_misc_drum_02", "Sounds", "Every extracted sound — music, ambience, voices."),
     ])}
 
     <p class="muted home-hint">Jump straight to anything with <code>?item=ID</code>, <code>?npc=ID</code>, <code>?quest=ID</code>, <code>?spell=ID</code>, <code>?faction=ID</code>, or <code>?zone=ID</code> —
@@ -939,7 +940,7 @@ const suffixCols = [
   // A few rolls add their stats without renaming the item, so there is no suffix to show.
   { label: "Suffix", cell: (g) => (g.name ? `<span class="suf-name">${esc(g.name)}</span>` : '<span class="muted">(name unchanged)</span>'), value: (g) => g.name },
   { label: "Stats", cell: suffixStats, value: suffixStats },
-  { label: "Chance", num: true, cell: (g) => pct(g.chance), value: (g) => g.chance },
+  { label: "Chance", num: true, cell: (g) => (g.chance ? pct(g.chance) : ""), value: (g) => g.chance, hideEmpty: true },
   // The chat link's bracket text is LITERAL -- the client does not append the suffix to
   // it -- so the button carries the suffix name as well as the id.
   { label: "Chat link", cell: (g) => (g.best
@@ -1094,7 +1095,7 @@ async function showItem(id) {
     { label: "Level", num: true, cls: "muted", cell: (d) => lvlRange(d), value: (d) => d.level_max || d.level_min || 0 },
     { label: "Location", cls: "muted", cell: (d) => (dropLoc.get(d.entry) || {}).html || "", value: (d) => (dropLoc.get(d.entry) || {}).text || "" },
     qtyCol,
-    { label: "Chance", num: true, cell: (d) => pct(dchance(d)), value: (d) => dchance(d) || 0 },
+    { label: CHANCE, num: true, hideEmpty: true, cell: (d) => pct(dchance(d)), value: (d) => dchance(d) || 0 },
   ];
   // Found-in-object: one row per object × zone (grouped by object) with the spawn
   // count + drop chance. Replaces the old separate "Found in object" + "Gathered in".
@@ -1104,7 +1105,7 @@ async function showItem(id) {
     { label: "Zone", cell: (r) => (r.areaid ? `<a class="ilink zone" href="?zone=${r.areaid}&gather=${id}">${esc(r.zone)}</a>` : esc(r.zone)), value: (r) => r.zone },
     { label: "Spawns", num: true, cls: "muted", cell: (r) => r.count || "", value: (r) => r.count },
     qtyCol,
-    { label: "Chance", num: true, cell: (r) => (r.chance != null ? pct(r.chance) : ""), value: (r) => r.chance || 0 },
+    { label: CHANCE, num: true, hideEmpty: true, cell: (r) => (r.chance != null ? pct(r.chance) : ""), value: (r) => r.chance || 0 },
   ];
   const soldCols = [
     { label: "Vendor", cell: (s) => npcLink(s.entry, s.name), value: (s) => s.name },
@@ -1116,14 +1117,14 @@ async function showItem(id) {
   const itemChanceCols = [
     { label: "Item", cell: (c) => itemLink(c.entry, c.name, c.quality, c.icon), value: (c) => c.name },
     qtyCol,
-    { label: "Chance", num: true, cell: (c) => pct(c.chance), value: (c) => c.chance || 0 },
+    { label: CHANCE, num: true, hideEmpty: true, cell: (c) => pct(c.chance), value: (c) => c.chance || 0 },
   ];
   // Mats per disenchant (issue #144). Kept even when every row is a 1: how many you get is
   // the question this tab answers, unlike a loot list where 1 is the norm.
   const disenCols = [
     { label: "Item", cell: (d) => itemLink(d.entry, d.name, d.quality, d.icon), value: (d) => d.name },
     { ...qtyCol, hideIf: null },
-    { label: "Chance", num: true, cell: (d) => pct(d.chance), value: (d) => d.chance || 0 },
+    { label: CHANCE, num: true, hideEmpty: true, cell: (d) => pct(d.chance), value: (d) => d.chance || 0 },
   ];
   const questCols = (showQty, showChoice) => [
     { label: "Quest", cell: (q) => questLink(q.entry, q.title) + (showChoice && q.role === "choice" ? ' <span class="muted">(choice)</span>' : ""), value: (q) => q.title },
@@ -1263,6 +1264,7 @@ async function showItem(id) {
       subName && subName !== clsName && `<span class="muted">›</span> <a class="nav" href="?browse=items&class=${it.class}&${it.kind ? `kind=${it.kind}` : `subclass=${it.subclass}`}">${esc(subName)}</a>`,
     ].filter(Boolean).join(" "), "item-classline"],
     ["Item level", it.item_level || ""],
+    ["Not released", it.as_vanilla ? "Blizzard has not published this item yet. Shown as it was in vanilla 1.12." : ""],
     ["Item ID", it.entry + copyBtn(it.entry, "item ID")],
     ["Source", sourceTags(srcCsv), "item-sources fact-tags"],
     ["Suffixes", sufRows.length ? tabLink("suffixes", `${sufRows.length} possible`) : ""],
@@ -2351,7 +2353,7 @@ async function showSpell(id) {
   if (petAbil && petLearn.length) {
     createTable(document.getElementById("pet-learn-table"), {
       columns: [
-        { key: "name", label: "Creature", cell: (r) => npcLink(r.entry, r.name) + (r.subname ? ` <span class="muted">&lt;${esc(r.subname)}&gt;</span>` : "") + (r.custom ? ' <span class="tagx tw-tag" title="Turtle-WoW custom">TW</span>' : ""), value: (r) => r.name },
+        { key: "name", label: "Creature", cell: (r) => npcLink(r.entry, r.name) + (r.subname ? ` <span class="muted">&lt;${esc(r.subname)}&gt;</span>` : "") + originTag(r.custom), value: (r) => r.name },
         { key: "family", label: "Family", cell: (r) => petFamilyLink(r.pet_family, r.family), value: (r) => r.family, group: (r) => esc(r.family) },
         { key: "level", label: "Level", num: true, cls: "num", cell: (r) => lvlRange(r), value: (r) => r.level_min || 0 },
         { key: "zone", label: "Zone", cls: "muted", cell: (r) => (r.zone ? zoneLink(r.areaid, r.zone) : "—"), value: (r) => r.zone || "", group: (r) => (r.zone ? esc(r.zone) : "Unknown") },
@@ -2679,7 +2681,7 @@ async function showNpc(id) {
   const lootCols = [
     { label: "Item", cell: (d) => itemLink(d.entry, d.name, d.quality, d.icon), value: (d) => d.name },
     qtyCol,
-    { label: "Chance", num: true, cell: (d) => pct(d.chance), value: (d) => d.chance || 0 },
+    { label: CHANCE, num: true, hideEmpty: true, cell: (d) => pct(d.chance), value: (d) => d.chance || 0 },
   ];
   const sellCols = [
     { label: "Item", cell: (s) => itemLink(s.entry, s.name, s.quality, s.icon), value: (s) => s.name },
@@ -2846,11 +2848,9 @@ async function showNpc(id) {
     const el = document.getElementById("zonemap");
     try {
       const { initZoneMap } = await import("./zonemap.js");
-      const imgUrl = `${MAPS_BASE}${drawZone.areaid}.webp`;
-      const imgFallback = `${MAPS_BASE_MAIN}${drawZone.areaid}.webp`;
       // Real spawns -> focus pins; quest-inferred zone -> parchment only (no coords).
       const opts = mapZone ? { focus: { label: npc.name, npc: npc.entry, points: mapPts } } : {};
-      initZoneMap(el, { ...drawZone, imgUrl, imgFallback }, [], [], navigate, opts);
+      initZoneMap(el, { ...drawZone, ...zoneArt(drawZone) }, [], [], navigate, opts);
     } catch (e) { el.innerHTML = errorBox(e); }
   }
 }
@@ -2908,7 +2908,7 @@ async function showObject(id) {
   const lootCols = [
     { label: "Item", cell: (d) => itemLink(d.entry, d.name, d.quality, d.icon), value: (d) => d.name },
     qtyCol,
-    { label: "Chance", num: true, cell: (d) => pct(d.chance), value: (d) => d.chance || 0 },
+    { label: CHANCE, num: true, hideEmpty: true, cell: (d) => pct(d.chance), value: (d) => d.chance || 0 },
   ];
   const questCols = [
     { label: "Quest", cell: (q) => questLink(q.entry, q.title), value: (q) => q.title },
@@ -2969,8 +2969,7 @@ async function showObject(id) {
       // (re)draw the map for a zone: its parchment + this object's spawns there.
       const renderZone = (zone) => {
         const pts = spawns.filter((s) => s.zone === zone.areaid);
-        const imgUrl = `${MAPS_BASE}${zone.areaid}.webp`;
-        initZoneMap(el, { ...zone, imgUrl, imgFallback: `${MAPS_BASE_MAIN}${zone.areaid}.webp` }, [], [], navigate, { focus: { label: obj.name, icon: focusIcon, points: pts } });
+        initZoneMap(el, { ...zone, ...zoneArt(zone) }, [], [], navigate, { focus: { label: obj.name, icon: focusIcon, points: pts } });
         app.querySelectorAll("#objzoneswitch button").forEach((b) => b.classList.toggle("active", Number(b.dataset.zone) === zone.areaid));
       };
       renderZone(activeZone);
@@ -3659,7 +3658,7 @@ async function showQuest(id) {
       cell: () => "" },
     { label: "Source", cell: (r) => r.srcHtml, value: (r) => r.srcName },
     { label: "Zone", cls: "muted", cell: (r) => r.zoneHtml, value: (r) => r.zoneText },
-    { label: "Chance", num: true, cls: "muted", cell: (r) => (r.chance != null ? pct(r.chance) : ""), value: (r) => r.chance || 0 },
+    { label: CHANCE, num: true, hideEmpty: true, cls: "muted", cell: (r) => (r.chance != null ? pct(r.chance) : ""), value: (r) => r.chance || 0 },
   ];
 
   const tabDefs = [
@@ -3690,7 +3689,7 @@ async function showQuest(id) {
 
   app.innerHTML = entityPage({
     cls: "quest-page",
-    title: `${esc(q.title)}${q.custom ? ' <span class="tagx tw-tag" title="Added by Turtle WoW (not in vanilla 1.12)">Turtle WoW</span>' : ""}`,
+    title: `${esc(q.title)}${originTag(q.custom, true)}`,
     facts: [
       ["Type", QUEST_TYPE[q.type] && `<a class="nav" href="?browse=quests&type=${q.type}">${QUEST_TYPE[q.type]}</a>`],
       ["Level", q.level > 0 ? q.level : ""],
@@ -3717,7 +3716,7 @@ async function showQuest(id) {
         const opts = { markerLayers: v.markerLayers, route: v.route };
         if (v.kind === "zone") {
           const zone = qvZoneById.get(v.areaid);
-          initZoneMap(el, { ...zone, imgUrl: `${MAPS_BASE}${zone.areaid}.webp`, imgFallback: `${MAPS_BASE_MAIN}${zone.areaid}.webp` }, [], [], navigate, opts);
+          initZoneMap(el, { ...zone, ...zoneArt(zone) }, [], [], navigate, opts);
         } else {
           const m = (minimapManifest.maps || {})[String(v.mapId)];
           initWorldMap(el, {
@@ -4065,7 +4064,7 @@ async function showZone(id, gatherItem = null) {
     { label: "Item", cell: (r) => itemLink(r.entry, r.name, r.quality, r.icon), value: (r) => r.name },
     ...floorCol(spawns, "boss"),
     qtyCol,
-    { label: "Chance", num: true, cell: (r) => pct(r.chance), value: (r) => r.chance || 0 },
+    { label: CHANCE, num: true, hideEmpty: true, cell: (r) => pct(r.chance), value: (r) => r.chance || 0 },
   ];
   const subCols = [
     { label: "Subzone", cell: (r) => subzoneLink(r.entry, r.name), value: (r) => r.name },
@@ -4147,7 +4146,7 @@ async function showZone(id, gatherItem = null) {
       const fs = isInstance ? spawns.filter((s) => s.zone === fl.areaid) : spawns;
       const fo = isInstance ? objects.filter((o) => o.zone === fl.areaid) : objects;
       const fb = isInstance ? bosses.filter((b) => b.zone === fl.areaid) : bosses;
-      zmap = initZoneMap(el, { ...fl, imgUrl: `${MAPS_BASE}${fl.areaid}.webp`, imgFallback: `${MAPS_BASE_MAIN}${fl.areaid}.webp` }, fs, fo, navigate, {
+      zmap = initZoneMap(el, { ...fl, ...zoneArt(fl) }, fs, fo, navigate, {
         focus: fl.areaid === z.areaid ? focus : null, bosses: fb, farm: isInstance ? null : farmPoints, onToggle: syncSel,
         subzones: subRows, initialSub: Number(new URLSearchParams(location.search).get("sub")) || null, onSubzone,
       });
@@ -4280,7 +4279,7 @@ async function showSubzone(id) {
       areaid: sz.zone_id, name: sz.zone_name, mapid: sz.mapid,
       locleft: sz.locleft, locright: sz.locright, loctop: sz.loctop, locbottom: sz.locbottom,
       img_w: sz.img_w, img_h: sz.img_h,
-      imgUrl: `${MAPS_BASE}${sz.zone_id}.webp`, imgFallback: `${MAPS_BASE_MAIN}${sz.zone_id}.webp`,
+      ...zoneArt({ areaid: sz.zone_id, mapid: sz.mapid }),
     }, spawns, objects, navigate, { farm: farmPoints, onToggle: syncSel, bounds });
 
     const objPane = app.querySelector('[data-pane="objects"]');
@@ -4508,10 +4507,10 @@ async function showDungeon(id) {
   ]);
 
   const bossCols = [
-    { label: "Boss", cell: (r) => npcLink(r.boss, r.boss_name), value: (r) => r.boss_name },
+    { label: RETAIL ? "NPC" : "Boss", cell: (r) => npcLink(r.boss, r.boss_name), value: (r) => r.boss_name },
     { label: "Item", cell: (r) => itemLink(r.entry, r.name, r.quality, r.icon), value: (r) => r.name },
     qtyCol,
-    { label: "Chance", num: true, cell: (r) => pct(r.chance), value: (r) => r.chance || 0 },
+    { label: CHANCE, num: true, hideEmpty: true, cell: (r) => pct(r.chance), value: (r) => r.chance || 0 },
   ];
   const npcCols = [
     { label: "NPC", cell: (c) => npcLink(c.entry, c.name) + (c.subname ? ` <span class="muted">&lt;${esc(c.subname)}&gt;</span>` : ""), value: (c) => c.name },
@@ -4524,13 +4523,14 @@ async function showDungeon(id) {
     { label: "Req", num: true, cls: "muted", cell: (i) => i.required_level || "", value: (i) => i.required_level || 0 },
   ];
   const tabDefs = [
-    { id: "bosses", label: "Boss Loot", ...regTable(bossCols, bossLoot, { pageSize: 500, group: 0 }) },
+    // Forever's new dungeons: who drops what is known, who is a boss is not.
+    { id: "bosses", label: RETAIL ? "Loot by NPC" : "Boss Loot", ...regTable(bossCols, bossLoot, { pageSize: 500, group: 0 }) },
     { id: "npcs", label: "Creatures", ...regTable(npcCols, npcs) },
     { id: "quests", label: "Quests", ...regTable(zoneQuestCols(), dquests, { pageSize: 100 }) },
     { id: "loot", label: "All Loot", ...regTable(lootCols, loot, { pageSize: 200 }) },
   ];
 
-  const bosses = new Set(bossLoot.map((r) => r.boss)).size;
+  const bosses = RETAIL ? 0 : new Set(bossLoot.map((r) => r.boss)).size, picture = dungeonPicture(map.area);
   app.innerHTML = entityPage({
     cls: "zone-page", title: esc(map.name),
     facts: [
@@ -4538,8 +4538,12 @@ async function showDungeon(id) {
       ["Map ID", map.id + copyBtn(map.id, "map ID")],
       ["Bosses", bosses ? tabLink("bosses", `${bosses}`) : ""],
     ],
+    beside: picture ? `<img class="dungeon-pic" src="${picture}" alt="Map of ${esc(map.name)}" width="1024" height="683">` : "",
     below: tabs(tabDefs),
   });
+  // Not every dungeon has one yet.
+  const pic = app.querySelector(".dungeon-pic");
+  if (pic) pic.onerror = () => { pic.closest(".ent-view").classList.add("stacked"); pic.parentElement.remove(); };
   mountTables();
   wireTabs();
 }
@@ -4551,6 +4555,7 @@ function errorBox(e) {
 // Load the Turtle custom-icon sprite-sheet manifest, then resolve `url` against
 // the app base so render.js can draw custom icons (no-op if absent).
 async function loadIconAtlas() {
+  if (RETAIL) return; // Turtle's pictures under names that may mean another one here
   let version = "0";
   try { version = (await getMeta()).version || "0"; } catch { /* no version yet */ }
   // Try each reachable origin's atlas (R2, then the jsDelivr/Release mirrors, then
@@ -4590,19 +4595,20 @@ async function showFooterMeta(loadMs) {
   // Data-source credit is dataset-specific: the vanilla/cmangos dataset is derived from
   // cMaNGOS classic-db (GPL v3) -- attribute it (see NOTICE.md). main/dev keep the Turtle link.
   const dbLink = document.getElementById("footDb");
-  if (dbLink && DATASET === "vanilla-cmangos") {
-    dbLink.href = "https://github.com/cmangos/classic-db";
-    dbLink.textContent = "cMaNGOS (GPL v3)";
-    dbLink.title = "vanilla/cmangos dataset — data derived from cMaNGOS classic-db, licensed GPL v3";
-  }
+  const from = {
+    "vanilla-cmangos": ["https://github.com/cmangos/classic-db", "cMaNGOS (GPL v3)", "data derived from cMaNGOS classic-db, licensed GPL v3"],
+    "tbc-cmangos": ["https://github.com/cmangos/tbc-db", "cMaNGOS (GPL v3)", "data derived from cMaNGOS tbc-db, licensed GPL v3"],
+    forever: ["https://github.com/Xian55/tortoise-db-viewer/blob/main/NOTICE.md", "Questie, cMaNGOS, wago.tools", "quests, NPCs and drops collected by the players of the Questie addon, on top of cMaNGOS classic-db (GPL v3) and the game client's own tables"],
+  }[DATASET];
+  if (dbLink && from) [dbLink.href, dbLink.textContent, dbLink.title] = from;
   const upd = document.getElementById("footUpdated");
   if (!upd) return;
   try {
-    const { builtAt } = await getMeta();
+    const { builtAt, game } = await getMeta();
     if (!builtAt) return;
     const d = new Date(builtAt);
     if (isNaN(d)) return;
-    upd.textContent = `Updated ${d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}${DATASET === "dev" ? " · dev" : ""}`;
+    upd.textContent = `Updated ${d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })}${DATASET === "dev" ? " · dev" : game ? ` · game build ${game}` : ""}`;
     upd.title = d.toLocaleString() + (DATASET === "dev" ? " (1181dev dataset)" : "");
   } catch { /* no build stamp -> omit */ }
 }

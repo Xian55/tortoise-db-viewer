@@ -10,7 +10,7 @@ import "leaflet/dist/leaflet.css";
 import * as PIXI from "pixi.js";
 import "leaflet-pixi-overlay";
 import { GAMEOBJECT_TYPE, NPC_FLAG as FLAG } from "./constants.js";
-import { iconMarker, getIconAtlas } from "./render.js";
+import { iconMarker, iconUrl, getIconAtlas } from "./render.js";
 import { ASSETS_BASE } from "./config.js";
 import { WIDE_MAP } from "./entity.js";
 
@@ -43,9 +43,6 @@ const catCode = (key) =>
 // CDN (CORS-enabled, so it textures the WebGL overlay). Turtle-custom icons aren't
 // on the CDN (they live only in the sprite atlas), so those fall back to the
 // generic Mining/Herbalism POI cell instead of a broken texture.
-// Post-redirect URL (see render.js ICON_BASE): skip the render-us -> render/us 302
-// that trips ORB / "CORS" console warnings on the map's marker icon textures.
-const ICON_CDN = "https://render.worldofwarcraft.com/us/icons/56";
 // Sprites start on the generic Mining/Herb POI cell and get UPGRADED to the real
 // item icon once it loads. We preload via a plain Image (not PIXI.Texture.from) so
 // a 404 (stale / Turtle-only icon name) never reaches Pixi's error path -- it just
@@ -68,7 +65,7 @@ function requestIcon(basename, sp) {
     if (currentOverlay) currentOverlay.redraw();
   };
   img.onerror = () => { r.failed = true; r.sprites = []; }; // keep the generic cell
-  img.src = `${ICON_CDN}/${key}.jpg`;
+  img.src = iconUrl(key);
 }
 // CDN-usable icon basename for a gather node, or null (custom/none -> generic cell).
 const cdnIconOf = (o) => {
@@ -173,7 +170,7 @@ function poiTexture(key) {
 // Layer-control label: a small atlas sprite + the text (Leaflet renders the name
 // via innerHTML, so HTML here is fine).
 function catLabel(key, text, icon) {
-  if (icon) return `<img class="cat-ico" src="${ICON_CDN}/${icon.toLowerCase()}.jpg" alt="" ` +
+  if (icon) return `<img class="cat-ico" src="${iconUrl(icon)}" alt="" ` +
     `onerror="this.style.visibility='hidden'" ` +
     `style="width:16px;height:16px;vertical-align:-4px;margin-right:5px">${text}`;
   return `<span class="cat-ico" style="${poiSpriteStyle(catGrid(key), 16)};` +

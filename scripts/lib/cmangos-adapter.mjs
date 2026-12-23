@@ -75,11 +75,11 @@ const T_CREATURE_TPL = [
 
 const T_CREATURE = ["guid", "id", "id2", "id3", "id4", "map", "position_x", "position_y", "position_z",
   "orientation", "spawntimesecsmin", "spawntimesecsmax", "wander_distance", "health_percent", "mana_percent",
-  "movement_type", "spawn_flags", "visibility_mod"];
+  "movement_type", "spawn_flags", "visibility_mod", "zone_hint"];
 
 const T_GAMEOBJECT = ["guid", "id", "map", "position_x", "position_y", "position_z", "orientation",
   "rotation0", "rotation1", "rotation2", "rotation3", "spawntimesecsmin", "spawntimesecsmax",
-  "animprogress", "state", "spawn_flags", "visibility_mod"];
+  "animprogress", "state", "spawn_flags", "visibility_mod", "zone_hint"];
 
 const T_QUEST = ["entry", "Method", "ZoneOrSort", "MinLevel", "MaxLevel", "QuestLevel", "Type",
   "RequiredClasses", "RequiredRaces", "RequiredSkill", "RequiredSkillValue", "RequiredCondition",
@@ -131,6 +131,8 @@ export const TARGET = {
     "ghost_entrance_map", "ghost_entrance_x", "ghost_entrance_y", "map_name", "script_name"],
   skill_line_ability: ["id", "skill_id", "spell_id", "race_mask", "class_mask", "req_skill_value",
     "superseded_by_spell", "learn_on_get_skill", "max_value", "min_value", "req_train_points"],
+  // Only in the database build-forever-source.mjs writes: see there.
+  extra_drop: ["src", "owner", "item"],
   // Socket/gem lookups, DBC-only (no world-DB table anywhere). Both are expansion-gated:
   // a 1.12 client has no GemProperties at all, so these stage empty on vanilla.
   gem_properties: ["id", "enchant_id", "color"],
@@ -253,6 +255,7 @@ const EXPECTED_ABSENT = new Set([
   "creature.visibility_mod",
   "gameobject.animprogress", "gameobject.state", "gameobject.spawn_flags",
   "gameobject.visibility_mod",
+  "creature.zone_hint", "gameobject.zone_hint", // only build-forever-source.mjs has them
   "item_template.wrapped_gift", "item_template.other_team_entry",
   "quest_template.RequiredCondition",
 ]);
@@ -322,15 +325,15 @@ export function buildCmangosStaging(db, cmangosPath, STAGE_SPECS) {
   db.exec(`ATTACH '${p}' AS cm`);
 
   const pkOf = Object.fromEntries(STAGE_SPECS.map((s) => [s.table, s.pk]));
+  const cmHas = (t) => !!db.prepare(`SELECT 1 FROM cm.sqlite_master WHERE type='table' AND name=?`).get(t);
   // every table build-db reads: the staged specs + item_enchantment_template (read via
   // the srcRows dump fallback in the Turtle build, so it must be provided here too) +
   // the cmangos-only NPC-ability tables (no Turtle dump file, so not in STAGE_SPECS).
   const tables = [...new Set([...STAGE_SPECS.map((s) => s.table), "item_enchantment_template",
     "creature_template_spells", "creature_spell_list", "creature_template_addon",
     // DBC-only socket/gem lookups (no world-DB table exists for these anywhere)
-    "gem_properties", "spell_item_enchantment"])];
+    "gem_properties", "spell_item_enchantment", ...(cmHas("extra_drop") ? ["extra_drop"] : [])])];
 
-  const cmHas = (t) => !!db.prepare(`SELECT 1 FROM cm.sqlite_master WHERE type='table' AND name=?`).get(t);
   const cmCols = (t) => new Set(db.prepare(`SELECT name FROM pragma_table_info('${t}','cm')`).all().map((r) => r.name.toLowerCase()));
 
   const colsByTable = {};
@@ -339,7 +342,9 @@ export function buildCmangosStaging(db, cmangosPath, STAGE_SPECS) {
   const stats = { files: 0, applied: 0, skipped: 0, errors: 0, dbc: [], empty: [] };
 
   for (const table of tables) {
-    const cols = TARGET[table];
+    let cols = TARGET[table];
+    // see T_QUEST: only where the source really has it
+    if (table === "quest_template" && cmCols(table).has("rewxp")) cols = [...cols, "RewXP"];
     if (!cols) {
       if (!NO_CMANGOS.has(table)) console.warn(`  cmangos-adapter: no target columns for ${table} — skipped`);
       continue;

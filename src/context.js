@@ -13,7 +13,7 @@
 // scripts/lib/itempeers.mjs PEER_MIN (the item cohorts are built to the same floor).
 export const PEER_MIN = 10;
 
-const BAR_HALF = 46;  // px; half the bar's width, = a ±100% deviation
+const FULL_AT = 0.46; // the deviation that fills its half of the bar
 
 // A value's ratio to its cohort median, as a number + a deviation bar. Above the
 // median is red and below is green by default, because these started life on the NPC
@@ -23,9 +23,9 @@ export function ratioCell(ratio, { positive = false } = {}) {
   if (ratio == null || !isFinite(ratio) || ratio <= 0) return "";
   // Within ±2% of the median is "typical" -- show the number, skip the bar.
   const dir = ratio > 1.02 ? "over" : ratio < 0.98 ? "under" : "";
-  const w = Math.min(BAR_HALF, Math.round(Math.abs(ratio - 1) * 100));
+  const w = Math.min(50, Math.round(Math.abs(ratio - 1) / FULL_AT * 50)); // % of the bar, whatever its width
   return `<span class="cmp${positive ? " pos" : ""}"><span class="cmp-num${dir ? " " + dir : ""}">×${ratio.toFixed(2)}</span>` +
-    `<span class="cmp-bar">${dir ? `<i class="${dir}" style="width:${w}px"></i>` : ""}</span></span>`;
+    `<span class="cmp-bar">${dir ? `<i class="${dir}" style="width:${w}%"></i>` : ""}</span></span>`;
 }
 
 // Share of the cohort this value beats, from a competition rank (1 = highest).

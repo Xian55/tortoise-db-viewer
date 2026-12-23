@@ -16,7 +16,7 @@ import * as Q from "./queries.js";
 import { questLink, npcLink, objectLink, itemLink, zoneLink, moneyHtml, iconImg, esc } from "./render.js";
 import { orderQuestChain, navigate } from "./main.js";
 import { ASSETS_BASE } from "./config.js";
-import { PROFESSION, GATHERING_SKILLS } from "./constants.js";
+import { PROFESSION, GATHERING_SKILLS, originTag } from "./constants.js";
 import guides from "../scripts/data/leveling-guides.json";
 import chainGuides from "../scripts/data/chain-guides.json";
 
@@ -412,7 +412,7 @@ function renderStage(st, zone, rel) {
     ? st.npcs.slice(0, 3).map((nn) => nn.isObj ? objectLink(nn.entry, nn.name) : npcLink(nn.entry, nn.name)).join(", ") + (st.npcs.length > 3 ? ` <span class="muted">+${st.npcs.length - 3}</span>` : "")
     : (st.hub ? "In the field" : "No map location");
 
-  const tw = (q) => q.custom ? ' <span class="tagx tw-tag" title="Added by Turtle WoW">TW</span>' : "";
+  const tw = (q) => originTag(q.custom);
   const acceptLis = st.accepts.map((q) => `<li>${questLink(q.entry, q.title)}${q.level > 0 ? ` <span class="guide-lvl">${q.level}</span>` : ""}${tw(q)}</li>`).join("");
   const objChips = st.objectives.map((o) => {
     const link = o.is_go ? objectLink(o.target, o.name || `Object #${o.target}`) : npcLink(o.target, o.name || `NPC #${o.target}`);
@@ -684,7 +684,7 @@ function renderChainStep(q, n, rel, terminal, terminalLabel, note) {
   const reqs = items.filter((i) => i.role === "req" || i.role === "source")
     .map((it) => itemLink(it.entry, it.name, it.quality, it.icon) + (it.count > 1 ? ` ×${it.count}` : ""));
   const rew = rewardHtml(q, items);
-  const tw = q.custom ? ' <span class="tagx tw-tag" title="Added by Turtle WoW">TW</span>' : "";
+  const tw = originTag(q.custom);
   const lvl = q.minlevel > 0 ? ` <span class="guide-lvl">${q.minlevel}</span>` : "";
   const sameGE = givers.length && enders.join("|") === givers.join("|");
   const metaRows = [

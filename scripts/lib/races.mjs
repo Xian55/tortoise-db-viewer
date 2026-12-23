@@ -5,7 +5,8 @@
 //   race_class    who can play what, base stats at the level cap. is_new = not in 1.12
 //   races         start area and what separates the race from a Human at level 1
 //   race_spell    kind 'racial' | 'language' | 'class' (a class spell only this race gets)
-//                 | 'removed' (a 1.12 racial that is gone). state: new / changed / same
+//                 | 'removed' (a 1.12 racial that is gone; was_name when no spell bears its
+//                 name any more). state: new / changed / same
 //   race_mount    the race's own mounts
 //   class_spell   what a class can learn, src = trainer / start / quest / talent / book
 //   class_trainer who teaches it
@@ -20,7 +21,7 @@ export function deriveRaces(db, { rows, home, lines, talents, vanilla }) {
     str INTEGER, agi INTEGER, sta INTEGER, inte INTEGER, spi INTEGER, custom INTEGER NOT NULL DEFAULT 0)`);
   db.exec(`CREATE TABLE race_class (race INTEGER, class INTEGER, str INTEGER, agi INTEGER, sta INTEGER, inte INTEGER,
     spi INTEGER, hp INTEGER, mana INTEGER, is_new INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (race, class)) WITHOUT ROWID`);
-  db.exec(`CREATE TABLE race_spell (race INTEGER, spell INTEGER, kind TEXT, class_mask INTEGER, state TEXT, old TEXT,
+  db.exec(`CREATE TABLE race_spell (race INTEGER, spell INTEGER, kind TEXT, class_mask INTEGER, state TEXT, old TEXT, was_name TEXT,
     PRIMARY KEY (race, spell, kind)) WITHOUT ROWID`);
   db.exec(`CREATE TABLE race_mount (race INTEGER, item INTEGER, PRIMARY KEY (race, item)) WITHOUT ROWID`);
   db.exec(`CREATE TABLE class_spell (class INTEGER, spell INTEGER, tree TEXT, src TEXT, level INTEGER, PRIMARY KEY (class, spell)) WITHOUT ROWID`);
@@ -56,24 +57,29 @@ export function deriveRaces(db, { rows, home, lines, talents, vanilla }) {
   // ---- racials and languages: what a new character of the race knows ----
   const has = new Map(); // "race/spell" -> class mask
   for (const k of known) has.set(`${k.race}/${k.spell}`, (has.get(`${k.race}/${k.spell}`) || 0) | bit(k.class));
-  const insSpell = db.prepare(`INSERT OR IGNORE INTO race_spell VALUES (?,?,?,?,?,?)`);
+  const insSpell = db.prepare(`INSERT OR IGNORE INTO race_spell VALUES (?,?,?,?,?,?,?)`);
+  const put = (race, spell, kind, mask, state = null, old = null, name = null) => insSpell.run(race, spell, kind, mask, state, old, name);
   const text = (s) => resolveSpellText(s.description, s);
   const kept = new Map(); // race -> names of its racials
   for (const [key, mask] of has) {
     const [race, id] = key.split("/").map(Number), s = spells.get(id);
     if (!s || s.hidden) continue;
-    if (s.category === "Languages") { insSpell.run(race, id, "language", mask, null, null); continue; }
+    if (s.category === "Languages") { put(race, id, "language", mask); continue; }
     if (s.category !== "Racial Traits" && !/^Racial/.test(s.rank || "")) continue;
     if (!text(s)) continue; // the hidden half of a racial that has a described one
     (kept.get(race) || kept.set(race, new Set()).get(race)).add(s.name);
-    const before = vanilla?.racials[race]?.filter((o) => o.name === s.name);
+    const known = vanilla?.racials[race];
+    let before = known?.filter((o) => o.name === s.name);
+    // The same spell under another name (Forever's Ruthless was Sword Specialization).
+    const renamed = !before?.length && known?.find((o) => o.id === id);
+    if (renamed) { kept.get(race).add(renamed.name); before = [{ ...renamed, text: `${renamed.name}: ${renamed.text}` }]; }
     const same = before?.find((o) => o.text === text(s) && o.cd === s.cd);
     const old = before?.find((o) => o.id === id) || before?.[0]; // some come in a version per class
-    insSpell.run(race, id, "racial", mask, !before ? null : !old ? "new" : same ? "same" : "changed",
+    put(race, id, "racial", mask, !before ? null : !old ? "new" : same ? "same" : "changed",
       old && !same ? (old.text === text(s) ? cooldown(old.cd) : old.text) : null);
   }
   for (const [race, list] of Object.entries(vanilla?.racials || {})) {
-    for (const o of list) if (!kept.get(+race)?.has(o.name)) insSpell.run(+race, o.id, "removed", 0, null, o.text);
+    for (const o of list) if (!kept.get(+race)?.has(o.name)) put(+race, o.id, "removed", 0, null, o.text, spells.get(o.id)?.name === o.name ? null : o.name);
   }
 
   // ---- class spells only some races get: another race of the same side that can play the
@@ -85,7 +91,7 @@ export function deriveRaces(db, { rows, home, lines, talents, vanilla }) {
     for (const [race] of kept) {
       if (!(a.race_mask & bit(race) & playedBy.get(c))) continue;
       const side = bit(race) & RACE_ALLIANCE_ALL ? RACE_ALLIANCE_ALL : RACE_HORDE_ALL;
-      if (playedBy.get(c) & side & ~a.race_mask) insSpell.run(race, a.spell_id, "class", a.class_mask, null, null);
+      if (playedBy.get(c) & side & ~a.race_mask) put(race, a.spell_id, "class", a.class_mask);
     }
   }
 
@@ -99,17 +105,23 @@ export function deriveRaces(db, { rows, home, lines, talents, vanilla }) {
 
   // ---- what a class can learn. A talent's ability carries no class in the data, but its
   // skill line does, through the other spells in it. Pets' own lines are not the player's. ----
-  const votes = new Map(); // skill -> Map(class -> spells)
+  const petLine = (s) => /^(Pet\b|Beast Training)/.test(lines[s.skill]?.name || "");
+  const votes = new Map(), size = new Map(); // skill -> Map(class -> spells), skill -> spells
   for (const s of spells.values()) {
     const c = single(s.class_mask);
-    if (!c || s.category !== "Class Skills" || /^(Pet\b|Beast Training)/.test(lines[s.skill]?.name || "")) continue;
+    size.set(s.skill, (size.get(s.skill) || 0) + 1);
+    if (!c || s.category !== "Class Skills" || petLine(s)) continue;
     const m = votes.get(s.skill) || votes.set(s.skill, new Map()).get(s.skill);
     m.set(c, (m.get(c) || 0) + 1);
   }
-  const owner = new Map([...votes].map(([skill, m]) => [skill, [...m].sort((a, b) => b[1] - a[1])[0][0]]));
+  // A line everybody uses (a later client's Mounts) holds a few spells of one class too: 1% of
+  // it, where a class's own line has 30% and up.
+  const owner = new Map([...votes].map(([skill, m]) => [skill, ...[...m].sort((a, b) => b[1] - a[1])[0]])
+    .filter(([skill, , n]) => n >= size.get(skill) / 5).map(([skill, c]) => [skill, c]));
   const insLearn = db.prepare(`INSERT OR IGNORE INTO class_spell VALUES (?,?,?,?,?)`);
   const learn = (id, src, from = 1) => {
-    const s = spells.get(id), c = s && !s.hidden && s.category === "Class Skills" && owner.get(s.skill);
+    const s = spells.get(id), c = s && !s.hidden && s.category === "Class Skills"
+      && (owner.get(s.skill) || (src !== "book" && !petLine(s) && single(s.class_mask))); // a Paladin's warhorse sits among the Mounts
     if (c && playedBy.has(c)) insLearn.run(c, id, lines[s.skill].name, src, Math.max(s.spell_level || 1, from));
   };
   const active = (id) => spells.has(id) && !(spells.get(id).attr & PASSIVE);

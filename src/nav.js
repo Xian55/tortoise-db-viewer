@@ -5,7 +5,7 @@
 // global SPA-nav handler in main.js.
 import { CREATURE_TYPE, PROFESSION, CONTINENT, CLASS_MASK, RACES, SPELL_SCHOOL, SPELL_CATEGORIES, ITEM_SUBCLASS, ITEM_KIND } from "./constants.js";
 import { esc } from "./render.js";
-import { OWN_ITEM_MODELS, CORE, EXPANSION } from "./config.js";
+import { OWN_ITEM_MODELS, CORE, EXPANSION, RETAIL } from "./config.js";
 
 const item = (qs) => `?browse=items&${qs}`;
 
@@ -129,16 +129,16 @@ const ZONES = {
     { label: "Subzones", href: "?browse=subzones" },
     { label: "World Map", href: "?worldmap" },
     { label: "Dungeons & Raids", href: "?dungeons" },
-    { label: "Flight Paths", href: "?flights" },
+    ...(RETAIL ? [] : [{ label: "Flight Paths", href: "?flights" }]),
   ],
 };
 
 // Guides gather the two "how to level" tools: the hand-authored zone routes (?guides)
 // and the profession leveling planner (?profplan=, also reachable from Crafting).
 const GUIDES = {
-  label: "Guides", href: "?guides",
+  label: "Guides", href: RETAIL ? "?profplan=164" : "?guides",
   children: [
-    { label: "Leveling Guides", href: "?guides" },
+    ...(RETAIL ? [] : [{ label: "Leveling Guides", href: "?guides" }]),
     { label: "Profession Leveling", href: "?profplan=164",
       children: CRAFTABLE_PROFS.map(([id, name]) => ({ label: name, href: `?profplan=${id}` })) },
   ],
@@ -206,7 +206,7 @@ export const MENU = [
   CRAFTING,
   { label: "Factions", href: "?browse=factions" },
   ZONES,
-  SOUNDS,
+  ...(RETAIL ? [] : [SOUNDS]),
   MORE,
 ];
 

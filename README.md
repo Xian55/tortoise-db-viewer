@@ -47,7 +47,8 @@ shipped to the browser and queried there with the official SQLite WASM build.
 
 - Embeddable tooltips for forums and fan sites (`public/embed/tw-power.js`)
 - A public JSON API — `api.tortoiseclothing.org/i/<id>` for items, `/n`, `/q`, `/s`
-- Four datasets behind one toggle: Turtle Main, Turtle Dev, vanilla cMaNGOS and TBC
+- Five datasets behind one toggle: Turtle Main, Turtle Dev, vanilla cMaNGOS, TBC and
+  WoW: Forever (♾️), Blizzard's live 1.60 game
 - Shareable links for everything, and a changelog of what the server changed
   (`?changelog`)
 
@@ -179,6 +180,8 @@ Datasets are built from third-party sources — see [`NOTICE.md`](NOTICE.md) for
   [`third_party/cmangos-classic-db/`](third_party/cmangos-classic-db/); the corresponding source
   for the derived data is this repository (`scripts/build-db.mjs` with `SQL_SOURCE=cmangos`).
   These notices must not be removed from redistributed copies.
+- **`forever` dataset** is built from the game client's own tables,
+  [QuestieDB](https://github.com/Questie/QuestieDB) and cMaNGOS classic-db; `NOTICE.md` has the terms.
 - **main / dev datasets** are built from the Turtle-WoW server SQL dumps
   ([Penqle/tortoise-wow](https://github.com/Penqle/tortoise-wow)).
 - **Blizzard content** (client-extracted maps, icons, talents, DBC tables) is © Blizzard

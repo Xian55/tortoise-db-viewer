@@ -90,6 +90,7 @@ async function testDatasetToggle() {
     const dev = document.querySelector('#dsToggle [data-ds="dev"]');
     const cm = document.querySelector('#dsToggle [data-ds="vanilla-cmangos"]');
     const tbc = document.querySelector('#dsToggle [data-ds="tbc-cmangos"]');
+    const forever = document.querySelector('#dsToggle [data-ds="forever"]');
     return {
       count: document.querySelectorAll("#dsToggle .ds-btn").length,
       mainOn: main?.classList.contains("on"),
@@ -97,15 +98,16 @@ async function testDatasetToggle() {
       devHref: dev?.getAttribute("href") || "",
       cmHref: cm?.getAttribute("href") || "",
       tbcHref: tbc?.getAttribute("href") || "",
+      foreverHref: forever?.getAttribute("href") || "",
       bodyDev: document.body.classList.contains("ds-dev"),
     };
   });
-  console.log(`dataset-toggle: count=${r.count} mainOn=${r.mainOn} devOn=${r.devOn} devHref="${r.devHref}" cmHref="${r.cmHref}" tbcHref="${r.tbcHref}" bodyDev=${r.bodyDev}`);
+  console.log(`dataset-toggle: count=${r.count} mainOn=${r.mainOn} devOn=${r.devOn} devHref="${r.devHref}" cmHref="${r.cmHref}" tbcHref="${r.tbcHref}" foreverHref="${r.foreverHref}" bodyDev=${r.bodyDev}`);
   // The pills are rendered from the src/config.js DATASETS registry, so assert on the
   // paths rather than a hardcoded count (adding a matrix row shouldn't fail this).
   return r.count >= 3 && r.mainOn === true && r.devOn === false
     && /\/dev\/\?item=2770$/.test(r.devHref) && /\/vanilla\/cmangos\/\?item=2770$/.test(r.cmHref)
-    && /\/tbc\/cmangos\/\?item=2770$/.test(r.tbcHref)
+    && /\/tbc\/cmangos\/\?item=2770$/.test(r.tbcHref) && /\/forever\/\?item=2770$/.test(r.foreverHref)
     && r.bodyDev === false;
 }
 

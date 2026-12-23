@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
 import { parseColumns, iterRows, NULL } from "./lib/sqldump.mjs";
 import { IMPORTS, LOOT_TABLES, LOOT_COLUMNS } from "./lib/schema.mjs";
 import { openDatabase, RUNTIME } from "./lib/sqlite.mjs";
-import { statsFromColumns, statsFromAuras, statsFromEnchant } from "./lib/itemstats.mjs";
+import { alwaysOn, statsFromColumns, statsFromAuras, statsFromEnchant } from "./lib/itemstats.mjs";
 import { deriveItemPeers } from "./lib/itempeers.mjs";
 import { buildStaging } from "./lib/staging.mjs";
 import { buildCmangosStaging } from "./lib/cmangos-adapter.mjs";
@@ -35,7 +35,7 @@ const DATA_SUBDIR = process.env.DATA_SUBDIR || "data";
 // lib/cmangos-adapter.mjs instead. See notes/plan-content-origin-and-variants.md.
 const SQL_SOURCE = process.env.SQL_SOURCE || "turtle";
 const CMANGOS_DB = process.env.CMANGOS_DB || "C:/Users/poler/Downloads/classic-sqlite-db/classicmangos.sqlite";
-// Game version of the dataset ("vanilla" | "tbc"). Orthogonal to SQL_SOURCE: it selects
+// Game version of the dataset ("vanilla" | "tbc" | "forever"). Orthogonal to SQL_SOURCE: it selects
 // version-dependent BUILD behaviour, not where the rows come from. Two things key off it
 // today -- the Turtle-custom flag (only meaningful against a vanilla-1.12 id list) and
 // the Turtle instance-map bounds fallback (vanilla art must not stand in for TBC
@@ -48,9 +48,13 @@ const MAX_LEVEL = EXPANSION === "tbc" ? 70 : 60;
 // random suffixes all renumber between expansions. Resolve "<name>.json" to
 // "<name>-<expansion>.json" when one exists, else fall back to the vanilla file and say
 // so -- a silent fallback is how TBC's Mangle (Bear) ended up drawing inv_letter_13.
+// CLIENT_DATA_DIR: a folder of the same files, generated instead of committed, that wins over
+// both (build-forever-source.mjs writes one).
 const dataFileWarned = new Set();
 function clientData(name) {
   const base = join(ROOT, "scripts", "data", name);
+  const generated = process.env.CLIENT_DATA_DIR && join(process.env.CLIENT_DATA_DIR, name);
+  if (generated && existsSync(generated)) return generated;
   if (EXPANSION === "vanilla") return base;
   const scoped = join(ROOT, "scripts", "data", name.replace(/\.json$/, `-${EXPANSION}.json`));
   if (existsSync(scoped)) return scoped;
@@ -601,6 +605,13 @@ console.log("Resolving loot chances...");
       }
     }
   })();
+  // Drops somebody has seen but nobody has a chance for (WoW: Forever, from Questie): chance NULL.
+  if (src.has("extra_drop")) {
+    const { n } = db.prepare(`SELECT COUNT(*) n FROM drops`).get();
+    db.exec(`INSERT INTO drops SELECT DISTINCT e.src, e.owner, e.item, NULL, 1, 1 FROM stg_extra_drop e
+      LEFT JOIN (SELECT DISTINCT src, owner, item FROM drops) d ON d.src = e.src AND d.owner = e.owner AND d.item = e.item WHERE d.item IS NULL`);
+    console.log(`  drops without a chance: ${db.prepare(`SELECT COUNT(*) n FROM drops`).get().n - n}`);
+  }
   db.exec(`CREATE INDEX idx_drops_owner ON drops(owner, src)`);
   db.exec(`CREATE INDEX idx_drops_item ON drops(item, src)`);
 
@@ -1142,10 +1153,13 @@ console.log("Deriving spell teach sources...");
   const insTI = db.prepare(`INSERT INTO spell_taught_item VALUES (?,?)`);
   let nti = 0;
   db.transaction(() => {
-    for (const it of db.prepare(`SELECT entry, spellid_1, spellid_2, spellid_3, spellid_4, spellid_5 FROM items`).all()) {
+    // From TBC on a recipe names the craft itself, in a slot of its own kind (trigger 6, "learn").
+    const LEARN = 6;
+    for (const it of db.prepare(`SELECT entry, ${[1, 2, 3, 4, 5].map((n) => `spellid_${n}, spelltrigger_${n}`).join(", ")} FROM items`).all()) {
       const seen = new Set();
       for (const n of [1, 2, 3, 4, 5]) {
-        const t = it[`spellid_${n}`] && learnTeaches.get(it[`spellid_${n}`]);
+        const sp = it[`spellid_${n}`];
+        const t = sp && (learnTeaches.get(sp) || (it[`spelltrigger_${n}`] === LEARN ? sp : 0));
         if (t && !seen.has(t)) { seen.add(t); insTI.run(t, it.entry); nti++; }
       }
     }
@@ -2296,15 +2310,26 @@ console.log("Deriving item_stats...");
 {
   db.exec(`CREATE TABLE item_stats (item INTEGER, stat TEXT, value REAL)`);
   const ins = db.prepare(`INSERT INTO item_stats VALUES (?,?,?)`);
+  // WoW: Forever counts these in points where vanilla's spells say percent. Both on one item
+  // name the same thing (one Hit for blows and spells), so the larger counts, not the sum.
+  const PER_PERCENT = { crit: 14, hit: 10, haste: 10, dodge: 12, parry: 15, block: 5 }, ONE = { spHit: "hit", spCrit: "crit" };
+  const inPoints = (st) => {
+    const out = {};
+    for (const k in st) { const key = ONE[k] || k; out[key] = Math.max(out[key] || 0, st[k] * (PER_PERCENT[key] || 1)); }
+    return out;
+  };
   const items = db.prepare(`SELECT * FROM items`).all();
+  const spellText = new Map(db.prepare(`SELECT entry, description FROM spells`).all().map((r) => [r.entry, r.description]));
   const coverage = new Map();
   let nrows = 0;
   db.transaction(() => {
     for (const it of items) {
       const acc = statsFromColumns(it);
-      for (let k = 1; k <= 5; k++) {
-        if (it[`spelltrigger_${k}`] !== 1) continue; // "Equip:" effects only
-        const st = spellStats.get(it[`spellid_${k}`]);
+      const equip = [1, 2, 3, 4, 5].filter((k) => it[`spelltrigger_${k}`] === 1).map((k) => it[`spellid_${k}`]); // "Equip:" effects only
+      const holds = alwaysOn(equip.map((id) => spellText.get(id)));
+      for (const [i, id] of equip.entries()) {
+        let st = holds[i] ? spellStats.get(id) : null;
+        if (st && EXPANSION === "forever") st = inPoints(st);
         if (st) for (const key in st) acc[key] = (acc[key] || 0) + st[key];
       }
       for (const stat in acc) {
@@ -2382,7 +2407,9 @@ console.log("Deriving item_sources...");
   // for (258 of them on TBC, all quality 6). Anchored to the start so a real item
   // couldn't match, and paired with the "#<n> - " shape the generator always emits.
   const JUNK = [/^zz/i, /^OLD\b/, /\(OLD\)/, /\bdeprecated\b/i, /^monster\s*-/i,
-    /\[ph\]/i, /\[dep\]/i, /\bunused\b/i, /\btest\b/i, /^unk item\s*#?\d/i, /^QA[A-Z]/];
+    /\[ph\]/i, /\[dep\]/i, /\bunused\b/i, /\btest\b/i, /^unk item\s*#?\d/i, /^QA[A-Z]/,
+    /\b(DNT|DND|NYI|DEBUG|PH|REUSE)\b/, /^Template /, // DNT = "do not translate"
+    /^(Transmog UI |Hidden (Helm|Cloak|Shoulder|Shirt|Tabard|Belt|Gloves|Chestpiece|Boots|Bracers|Pants)$)/]; // the wardrobe's stand-ins
   const insU = db.prepare(`INSERT INTO item_sources VALUES (?, 'unobtainable')`);
   let nu = 0;
   db.transaction(() => {
@@ -2570,6 +2597,7 @@ console.log("Importing zones + spawn points...");
     locleft REAL, locright REAL, loctop REAL, locbottom REAL, img_w INTEGER, img_h INTEGER, spawns INTEGER)`);
   // ZONES_FILE selects a dataset-scoped parchment-bounds file (e.g.
   // zones-vanilla-cmangos.json for the cMaNGOS build); default is the Turtle set.
+  const borrowed = [];
   const zf = process.env.ZONES_FILE
     ? (isAbsolute(process.env.ZONES_FILE) ? process.env.ZONES_FILE : join(ROOT, process.env.ZONES_FILE))
     : join(ROOT, "scripts", "data", "zones.json");
@@ -2578,7 +2606,8 @@ console.log("Importing zones + spawn points...");
     const nameOf = db.prepare(`SELECT name FROM areas WHERE entry = ?`);
     const sZ = db.prepare(`INSERT OR REPLACE INTO zones
       (areaid,name,mapid,dir,locleft,locright,loctop,locbottom,img_w,img_h) VALUES (?,?,?,?,?,?,?,?,?,?)`);
-    const insZone = (z) => { const a = nameOf.get(z.areaId); sZ.run(z.areaId, (a && a.name) || z.dir, z.mapId, z.dir, z.locleft, z.locright, z.loctop, z.locbottom, z.w, z.h); };
+    const mapName = db.prepare(`SELECT name FROM maps WHERE id = ?`);
+    const insZone = (z, name = z.dir) => { const a = nameOf.get(z.areaId); sZ.run(z.areaId, (a && a.name) || name, z.mapId, z.dir, z.locleft, z.locright, z.loctop, z.locbottom, z.w, z.h); };
     let nz = 0;
     db.transaction(() => { for (const z of zones) { insZone(z); nz++; } })();
     console.log(`  zones: ${nz}`);
@@ -2593,19 +2622,18 @@ console.log("Importing zones + spawn points...");
     // (a missing parchment degrades to the existing tab-only page). TBC also has no
     // interior WorldMapAreas of its own -- those arrived in WotLK.
     const baseZf = join(ROOT, "scripts", "data", "zones.json");
-    if (EXPANSION !== "vanilla") {
+    if (EXPANSION === "tbc") {
       console.log(`  zones: Turtle instance-interior fallback skipped (EXPANSION=${EXPANSION} — 1.12 art would be wrong, not missing)`);
     } else if (process.env.ZONES_FILE && existsSync(baseZf) && baseZf !== zf) {
       const have = new Set(zones.map((z) => z.areaId));
       const instMaps = new Set(db.prepare(`SELECT id FROM maps WHERE type IN (1,2)`).all().map((r) => r.id));
-      let nf = 0;
       db.transaction(() => {
         for (const z of JSON.parse(readFileSync(baseZf, "utf8"))) {
           if (have.has(z.areaId) || !instMaps.has(z.mapId)) continue;
-          insZone(z); nf++;
+          insZone(z, mapName.get(z.mapId)?.name); borrowed.push(z.areaId);
         }
       })();
-      if (nf) console.log(`  zones: +${nf} Turtle instance-interior fallback bounds`);
+      if (borrowed.length) console.log(`  zones: +${borrowed.length} Turtle instance-interior fallback bounds`);
     }
   } else {
     console.log("  (no zones.json -- run scripts/extract-maps.py for the zone maps)");
@@ -2810,7 +2838,10 @@ console.log("Importing zones + spawn points...");
 
   // where each race starts, placed like any spawn (-> lib/races.mjs)
   for (const p of srcObjects("playercreateinfo")) {
-    if (!raceHome.has(p.race)) raceHome.set(p.race, { map: p.map, ...homeZone(p.map, p.position_x, p.position_y, p.position_z) });
+    if (!raceHome.has(p.race)) {
+      const home = homeZone(p.map, p.position_x, p.position_y, p.position_z);
+      raceHome.set(p.race, { map: p.map, ...home, zone: home.zone ?? (EXPANSION === "forever" ? p.zone : null) });
+    }
   }
 
   db.exec(`CREATE TABLE spawn_points (kind TEXT, id INTEGER, map INTEGER, x REAL, y REAL, zone INTEGER, sub INTEGER)`);
@@ -2824,11 +2855,17 @@ console.log("Importing zones + spawn points...");
     // z is not stored (spawn_points is 2D) but it is what separates a cave from the
     // mountain over it, so the WMO-interior test needs it here.
     const iZ = cols.indexOf("position_z");
+    // A spawn that came with the zone somebody saw it in (WoW: Forever) stays there, and one in
+    // an instance may come without a place at all: `spawns` has it, the map cannot.
+    const iHint = cols.indexOf("zone_hint");
     let n = 0;
     db.transaction(() => {
       for (const row of srcRows(table, file)) {
         const map = clean(row[iMap]), x = clean(row[iX]), y = clean(row[iY]);
-        const home = homeZone(map, x, y, iZ >= 0 ? clean(row[iZ]) : null); // shared by every id at this point
+        if (x == null) continue;
+        let home = homeZone(map, x, y, iZ >= 0 ? clean(row[iZ]) : null); // shared by every id at this point
+        const hint = iHint >= 0 ? clean(row[iHint]) : null;
+        if (hint && home.zone !== hint) home = { zone: hint, sub: null };
         const seen = new Set();
         for (const i of idCols) {
           const id = clean(row[i]);
@@ -2913,6 +2950,8 @@ console.log("Importing zones + spawn points...");
 
   // precompute per-zone spawn count (home-zone membership) for the browse list
   db.exec(`UPDATE zones SET spawns = (SELECT COUNT(*) FROM spawn_points s WHERE s.zone = zones.areaid)`);
+  // A borrowed map nobody stands on is one of Turtle's own (the Black Morass caves).
+  for (const id of borrowed) db.prepare(`DELETE FROM zones WHERE areaid = ? AND spawns = 0`).run(id);
 
   // primary home zone per creature (the zone holding most of its spawns) -> the
   // browse-NPC Location column reads this directly (no per-row subquery at query time).
@@ -3082,6 +3121,12 @@ console.log("Importing zones + spawn points...");
   }
 }
 
+// ---- Talent trees that came with a generated client (the others are bundled, see talents.js) ----
+if (process.env.CLIENT_DATA_DIR && existsSync(clientData("talents.json"))) {
+  db.exec(`CREATE TABLE talent_trees (json TEXT)`);
+  db.prepare(`INSERT INTO talent_trees VALUES (?)`).run(readFileSync(clientData("talents.json"), "utf8"));
+}
+
 // ---- Flight (taxi) network for the world map (scripts/data/taxi.json, client) ----
 // Nodes + route polylines + continent bounds. Faction is derived from the flight
 // graph itself -- BFS from the Alliance (Stormwind) and Horde (Orgrimmar) hubs over
@@ -3090,7 +3135,7 @@ console.log("Importing zones + spawn points...");
 // no flight map (graceful); the data is committed (CI can't read the client).
 {
   const tf = join(ROOT, "scripts", "data", "taxi.json");
-  if (existsSync(tf)) {
+  if (existsSync(tf) && EXPANSION !== "forever") { // it has flights of its own
     console.log("Ingesting flight network...");
     const taxi = JSON.parse(readFileSync(tf, "utf8"));
     db.exec(`CREATE TABLE taxi_nodes (id INTEGER PRIMARY KEY, map INTEGER, x REAL, y REAL, name TEXT, faction TEXT)`);
@@ -3130,11 +3175,13 @@ console.log("Importing zones + spawn points...");
 // "test" (that hits legit "Test of Faith", "Testament of Rexxar", ...). ----
 console.log("Flagging dev/junk rows...");
 const JUNK = /placeholder|deprecated|cancell?ed|\bunused\b|cashtest|qaspell|\[test\]|dummy quest|monster\s*-\s|\s-\s*qa\b|\(old\)/i;
+// A live client is full of these: "do not translate" helpers, "not yet implemented", test rows.
+const LIVE_JUNK = EXPANSION === "forever" ? /\bdnt\b|\bdnd\b|<nyi>|<txt>|\breuse ?me\b|\[ph\]|\(test\)|\btest (dummy|mob|npc|dude|gear)\b/i : null;
 const flagJunk = (table, ...cols) => {
   db.exec(`ALTER TABLE ${table} ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0`);
   const sel = `rowid AS rid, ${cols.join(", ")}`;
   const ids = db.prepare(`SELECT ${sel} FROM ${table}`).all()
-    .filter((r) => cols.some((c) => r[c] && JUNK.test(r[c]))).map((r) => r.rid);
+    .filter((r) => cols.some((c) => r[c] && (JUNK.test(r[c]) || LIVE_JUNK?.test(r[c])))).map((r) => r.rid);
   const upd = db.prepare(`UPDATE ${table} SET hidden = 1 WHERE rowid = ?`);
   db.transaction(() => { for (const id of ids) upd.run(id); })();
   console.log(`  ${table}: ${ids.length} hidden`);
@@ -3144,14 +3191,16 @@ flagJunk("creatures", "name");
 flagJunk("quests", "title");
 flagJunk("spells", "name", "rank");
 flagJunk("maps", "name");
+// A live client carries instances of other seasons and tests; nobody was ever seen in those.
+if (EXPANSION === "forever") db.exec(`UPDATE maps SET hidden = 1 WHERE type IN (1,2) AND id NOT IN (SELECT map FROM spawns) AND id NOT IN (SELECT mapid FROM zones)`);
 
 console.log("Deriving races and classes...");
 {
   const json = (name) => { const f = join(ROOT, "scripts", "data", name); return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null; };
   const n = deriveRaces(db, {
     rows: srcObjects, home: raceHome, lines: JSON.parse(readFileSync(clientData("skill-lines.json"), "utf8")),
-    talents: json(SQL_SOURCE === "cmangos" ? `talents-${EXPANSION}-cmangos.json` : "talents.json"),
-    vanilla: SQL_SOURCE === "cmangos" ? null : json("vanilla-races.json"), // the 1.12 side of "Changed" and "New"
+    talents: process.env.CLIENT_DATA_DIR ? JSON.parse(readFileSync(clientData("talents.json"), "utf8")) : json(SQL_SOURCE === "cmangos" ? `talents-${EXPANSION}-cmangos.json` : "talents.json"),
+    vanilla: SQL_SOURCE === "cmangos" && EXPANSION !== "forever" ? null : json("vanilla-races.json"), // the 1.12 side of "Changed" and "New"
   });
   console.log("  " + Object.entries(n).map(([k, v]) => `${k}: ${v}`).join(" | "));
 }
@@ -3292,10 +3341,10 @@ const vanillaIdsFile = join(ROOT, "scripts", "data", "vanilla-ids.json");
 const vanillaIds = existsSync(vanillaIdsFile) ? JSON.parse(readFileSync(vanillaIdsFile, "utf8")) : null;
 if (vanillaIds) console.log(`  vanilla-ids: ${vanillaIds.db_version || "cmangos"} (items ${vanillaIds.items?.length}, creatures ${vanillaIds.creatures?.length}, quests ${vanillaIds.quests?.length})`);
 // The flag answers "is this row absent from vanilla 1.12?", so it is only meaningful for
-// a vanilla-era dataset. On a TBC dataset every one of the ~5.4k TBC additions is
+// a dataset that grew out of vanilla (Turtle, WoW: Forever). On a TBC dataset every one of the ~5.4k TBC additions is
 // legitimately not in the vanilla list, and flagging them all "Turtle custom" would be
 // nonsense -- leave the column 0 and let the UI show no origin badge.
-const flagCustom = EXPANSION === "vanilla";
+const flagCustom = EXPANSION !== "tbc";
 if (!flagCustom) console.log(`  custom flag: skipped (EXPANSION=${EXPANSION}; the vanilla id list doesn't apply)`);
 for (const [tbl, key, cutoff] of [["items", "items", 24283], ["creatures", "creatures", 17999], ["quests", "quests", 9999]]) {
   db.exec(`ALTER TABLE ${tbl} ADD COLUMN custom INTEGER NOT NULL DEFAULT 0`);
@@ -3328,7 +3377,7 @@ for (const [tbl, key, cutoff] of [["items", "items", 24283], ["creatures", "crea
     db.exec(`DROP TABLE _edited`);
   }
   const total = db.prepare(`SELECT COUNT(*) n FROM ${tbl} WHERE custom=1`).get().n;
-  console.log(`  custom (Turtle) ${tbl}: ${total}${ids?.length ? "" : " (threshold fallback)"}${nEdited ? ` (+${nEdited} vanilla-id edits)` : ""}`);
+  console.log(`  custom ${tbl}: ${total}${ids?.length ? "" : " (threshold fallback)"}${nEdited ? ` (+${nEdited} vanilla-id edits)` : ""}`);
 }
 
 // Buyable flag: item_template.buy_price is set on most items but only meaningful
@@ -3338,6 +3387,16 @@ db.exec(`ALTER TABLE items ADD COLUMN buyable INTEGER NOT NULL DEFAULT 0`);
 db.exec(`UPDATE items SET buyable = 1 WHERE buy_price > 0 AND entry IN (
   SELECT item FROM npc_vendor UNION SELECT item FROM npc_vendor_template)`);
 console.log(`  buyable items: ${db.prepare("SELECT COUNT(*) n FROM items WHERE buyable=1").get().n}`);
+
+// Items the game has and does not describe yet (raids that are not open): they are shown as
+// vanilla had them, and the page says so. Only where the generator listed any.
+const asVanilla = clientData("as-vanilla.json");
+if (existsSync(asVanilla)) {
+  db.exec(`ALTER TABLE items ADD COLUMN as_vanilla INTEGER NOT NULL DEFAULT 0`);
+  const set = db.prepare(`UPDATE items SET as_vanilla = 1 WHERE entry = ?`), ids = JSON.parse(readFileSync(asVanilla, "utf8"));
+  db.transaction(() => { for (const id of ids) set.run(id); })();
+  console.log(`  shown as vanilla had them: ${ids.length} items`);
+}
 
 // What kind of consumable / trade good / miscellaneous item (Potion, Herb, Toy...): those
 // classes have no usable subclass. See scripts/lib/itemkind.mjs.
@@ -3809,7 +3868,8 @@ db.close();
 // content hash -> version.json (drives client cache invalidation)
 const buf = readFileSync(OUT);
 const version = createHash("sha256").update(buf).digest("hex").slice(0, 12);
-writeFileSync(join(ROOT, "public", DATA_SUBDIR, "version.json"), JSON.stringify({ version, builtAt: new Date().toISOString() }));
+const madeFrom = process.env.CLIENT_DATA_DIR ? JSON.parse(readFileSync(clientData("source.json"), "utf8")) : {};
+writeFileSync(join(ROOT, "public", DATA_SUBDIR, "version.json"), JSON.stringify({ version, builtAt: new Date().toISOString(), ...madeFrom }));
 
 const mb = (buf.length / 1048576).toFixed(1);
 console.log(`\nDone in ${((Date.now() - t0) / 1000).toFixed(1)}s -> ${OUT} (${mb} MB, version ${version})`);

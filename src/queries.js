@@ -1175,7 +1175,7 @@ export const Q_TAXI_ROUTES = `
 
 // ---- dungeons / raids ----
 export const Q_DUNGEONS = `SELECT id, name, type, min_level, max_level FROM maps WHERE type IN (1,2) AND name <> '' AND hidden = 0 ORDER BY type, name`;
-export const Q_DUNGEON = `SELECT id, name, type FROM maps WHERE id = ?1`;
+export const Q_DUNGEON = `SELECT id, name, type, (SELECT MIN(entry) FROM areas WHERE map_id = ?1 AND zone_id = 0) AS area FROM maps WHERE id = ?1`;
 // A zone's map type (0 open-world, 1 dungeon, 2 raid) -> lets the zone page
 // auto-detect that it's actually an instance and render dungeon/raid content.
 export const Q_MAP_TYPE = `SELECT id, name, type FROM maps WHERE id = ?1`;
@@ -1583,9 +1583,9 @@ export const Q_RACES = `
 export const Q_RACE_CLASSES = `SELECT * FROM race_class`;
 // ?1 = a race, or 0 for all of them. `allowed` = the classes the race gets the spell on.
 export const Q_RACE_SPELLS = `
-  SELECT r.race, r.kind, r.class_mask AS allowed, r.state, r.old, s.*
-  FROM race_spell r JOIN spells s ON s.entry = r.spell
-  WHERE ?1 = 0 OR r.race = ?1 ORDER BY s.spell_level, s.entry`;
+  SELECT r.*, r.class_mask AS allowed, s.*
+  FROM race_spell r LEFT JOIN spells s ON s.entry = r.spell
+  WHERE (?1 = 0 OR r.race = ?1) AND (s.entry IS NOT NULL OR r.kind = 'removed') ORDER BY s.spell_level, s.entry`;
 export const Q_RACE_HOME = `SELECT id FROM factions WHERE name = ?1`;
 const GATED_ITEM = `SELECT i.entry, i.name, i.quality, i.item_level, i.required_level, di.icon
   FROM items i LEFT JOIN item_display_info di ON di.ID = i.display_id`;

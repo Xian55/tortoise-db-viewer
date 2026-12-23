@@ -7,7 +7,7 @@
 // Build state persists in the URL (?talents=warrior&t=<per-tab rank digits>), so a
 // spec is a shareable link. Allocation obeys the classic rules: 51 points, a tree
 // row unlocks after 5 points per row below it, and prerequisite talents.
-import { queryOne } from "./db.js";
+import { caps, queryOne } from "./db.js";
 import { iconImg, esc } from "./render.js";
 import { Q_SPELL } from "./queries.js";
 import { ASSETS_BASE, DATASET } from "./config.js";
@@ -23,7 +23,7 @@ const TURTLE_DATASETS = new Set(["main", "dev"]);
 const talentsKey = TURTLE_DATASETS.has(DATASET)
   ? "../scripts/data/talents.json"
   : `../scripts/data/talents-${DATASET}.json`;
-const talentsData = TALENT_FILES[talentsKey] || { maxPoints: 51, classes: {} };
+let talentsData = TALENT_FILES[talentsKey] || { maxPoints: 51, classes: {} };
 
 // canonical class order for the picker (matches the in-game class list)
 const CLASS_ORDER = ["warrior", "paladin", "hunter", "rogue", "priest", "shaman", "mage", "warlock", "druid"];
@@ -105,6 +105,8 @@ function classSwitch(classes, active) {
 
 export async function showTalents(clsParam) {
   const app = document.getElementById("app");
+  // A client that gets patches brings its trees in the DB, so they follow the data.
+  if ((await caps()).talentTrees) talentsData = JSON.parse((await queryOne("SELECT json FROM talent_trees")).json);
   const classes = talentsData.classes || {};
   const slug = (clsParam || "").toLowerCase();
 

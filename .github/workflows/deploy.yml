@@ -189,6 +189,10 @@ jobs:
           # Vanilla/cMaNGOS dataset, served at /vanilla/cmangos/ (built by deploy-cmangos.yml).
           VITE_DATA_BASE_VANILLA_CMANGOS: ${{ vars.ASSET_BASE_URL || 'https://pub-aedb97cad2314db2a24aed17421e1254.r2.dev' }}/data-vanilla-cmangos/
           VITE_DATA_BASE_TBC_CMANGOS: ${{ vars.ASSET_BASE_URL || 'https://pub-aedb97cad2314db2a24aed17421e1254.r2.dev' }}/data-tbc-cmangos/
+          # WoW: Forever, served at /forever/ (built by deploy-forever.yml)
+          VITE_DATA_BASE_FOREVER: ${{ vars.ASSET_BASE_URL || 'https://pub-aedb97cad2314db2a24aed17421e1254.r2.dev' }}/data-forever/
+          # Forever's character lookup (workers/armory). Unset = the import box is not shown.
+          VITE_ARMORY_BASE: ${{ vars.ARMORY_BASE_URL }}
           VITE_ASSETS_BASE: ${{ vars.ASSET_BASE_URL || 'https://pub-aedb97cad2314db2a24aed17421e1254.r2.dev' }}/
           # repo slug for the jsDelivr/raw mirror URLs (src/config.js)
           VITE_GH_REPO: ${{ github.repository }}
@@ -210,6 +214,10 @@ jobs:
       # ...and /tbc/cmangos (deploy-tbc-cmangos.yml populates its R2 DB).
       - name: Emit /tbc/cmangos app shell
         run: mkdir -p dist/tbc/cmangos && cp dist/index.html dist/tbc/cmangos/index.html
+
+      # ...and /forever (deploy-forever.yml populates its R2 DB).
+      - name: Emit /forever app shell
+        run: mkdir -p dist/forever && cp dist/index.html dist/forever/index.html
 
       # Per-icon custom webp for link-unfurl og:image. Turtle-custom icons aren't on
       # Blizzard's CDN and ship only as the packed atlas sprite, which can't be an

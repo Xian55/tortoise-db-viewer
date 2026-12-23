@@ -47,10 +47,10 @@ const qs = new URLSearchParams(LOC.search);
 // A new matrix row needs a build target + R2 populate + deploy wiring before it's live (see
 // notes/plan-content-origin-and-variants.md). main/dev reproduce the previous exact config.
 //   label  text on the top-bar pill; title = its tooltip
-//   expansion  game version ("vanilla" | "tbc"). Mirrors build-db's EXPANSION env and
+//   expansion  game version ("vanilla" | "tbc" | "forever"). Mirrors build-db's EXPANSION env and
 //         selects the version-dependent enum tables in constants.js (race bits, max
 //         profession skill). NOT derivable from `path` -- keep the two in step.
-//   core  which server/client the data came from ("turtle" | "cmangos"). Distinct from
+//   core  which server/client the data came from ("turtle" | "cmangos" | "retail"). Distinct from
 //         `expansion`: vanilla/cmangos is 1.12 content but NOT Turtle, and only Turtle
 //         datasets may use our own creature renders (see OWN_MODEL_THUMBS below).
 export const DATASETS = [
@@ -64,6 +64,8 @@ export const DATASETS = [
   { id: "tbc-cmangos", path: "tbc/cmangos", sub: "-tbc-cmangos",
     data: import.meta.env.VITE_DATA_BASE_TBC_CMANGOS,
     label: "TBC", title: "The Burning Crusade 2.4.3 (cMaNGOS)", expansion: "tbc", core: "cmangos" },
+  { id: "forever", path: "forever", sub: "-forever", data: import.meta.env.VITE_DATA_BASE_FOREVER,
+    label: "♾️", title: "World of Warcraft: Forever", expansion: "forever", core: "retail" },
 ];
 
 // Active dataset: ?db=<id> local-dev override, else the longest URL-path match (so "dev"
@@ -75,6 +77,9 @@ const DS =
   DATASETS.filter((d) => matchesPath(d.path)).sort((a, b) => b.path.length - a.path.length)[0] ||
   DATASETS[0];
 export const DATASET = DS.id;
+// Forever is a live game read from its client: no server scripts, no sounds extracted, and the
+// hand-written guides and flight routes are Turtle's.
+export const RETAIL = DS.core === "retail";
 // Game version of the active dataset. Drives the handful of 1.12-vs-TBC enum
 // differences in constants.js -- see EXPANSION there. In the browser it comes from the
 // resolved dataset; under the build scripts there is no URL to resolve, so honour the
@@ -116,6 +121,10 @@ export const API_BASE = import.meta.env.VITE_API_BASE || "https://api.tortoisecl
 // used to be ~95k prerendered files inside the Pages artifact; Pages syncs file-by-file,
 // so that alone took 15-20 min and kept timing the deploy out.
 export const OG_BASE = (import.meta.env.VITE_OG_BASE || "https://og.tortoiseclothing.org").replace(/\/+$/, "");
+
+// Character lookup in Blizzard's armory (workers/armory). Forever only, and off until the
+// Worker is deployed and the address is set.
+export const ARMORY_BASE = RETAIL ? (import.meta.env.VITE_ARMORY_BASE || "").replace(/\/+$/, "") : "";
 
 // Both the unfurl Worker and the JSON API are generated from the MAIN dataset's DB
 // (deploy.yml), and an entry id is not a shared namespace across datasets -- item 23425
@@ -169,8 +178,20 @@ export let ASSETS_BASE = R2_ASSETS;
 // will drift -- acceptable vs no map, and deny-listable to map-less if needed.
 export const MAP_SUB = (DATASET === "main" || DATASET === "dev") ? "" : DS.sub;
 export const MAPS_BASE = `${R2_ASSETS}maps${MAP_SUB}/`;
-export const MINIMAP_BASE = `${R2_ASSETS}minimap${MAP_SUB}/`;
+// Forever has no tiles of its own; vanilla's are the world it was built on.
+export const MINIMAP_SUB = DATASET === "forever" ? "-vanilla-cmangos" : MAP_SUB;
+export const MINIMAP_BASE = `${R2_ASSETS}minimap${MINIMAP_SUB}/`;
 export const MAPS_BASE_MAIN = `${R2_ASSETS}maps/`;
+// The picture behind a zone's pins, and the one to try when it is missing. Forever's outdoor
+// maps and battlegrounds are Wowhead's, taken from that client: same frame as ours, so the
+// bounds fit. Its dungeons have no map in the client, which leaves Turtle's.
+const WOWHEAD_MAP = (areaid) => `https://wow.zamimg.com/images/wow/classicplus/maps/enus/original/${areaid}.jpg`;
+const OUTDOOR = (map) => map < 2 || map > 2900 || [30, 489, 529].includes(map);
+export const zoneArt = ({ areaid, mapid }) => (DATASET !== "forever" ? { imgUrl: `${MAPS_BASE}${areaid}.webp`, imgFallback: `${MAPS_BASE_MAIN}${areaid}.webp` }
+  : OUTDOOR(mapid) ? { imgUrl: WOWHEAD_MAP(areaid), imgFallback: `${R2_ASSETS}maps-vanilla-cmangos/${areaid}.webp` }
+    : { imgUrl: `${MAPS_BASE_MAIN}${areaid}.webp` });
+// Its new dungeons: Wowhead's picture alone, as nobody has published where in the world it lies.
+export const dungeonPicture = (areaid) => (RETAIL && areaid ? WOWHEAD_MAP(areaid) : "");
 // Locally-rendered creature model thumbnails (Turtle-custom models Wowhead lacks).
 // Client-derived + branch-independent, so R2-fixed like maps (not dataset-suffixed).
 export const MODEL_THUMBS_BASE = `${R2_ASSETS}model-thumbs/`;
