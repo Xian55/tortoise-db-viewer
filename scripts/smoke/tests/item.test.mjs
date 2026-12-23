@@ -68,9 +68,9 @@ async function testQuestRewardFaction(id) {
   await page.waitForSelector(".item-rel .tab", { timeout: T });
   await page.evaluate(() => { const b = [...document.querySelectorAll(".item-rel .tab")].find((t) => /Reward from quest/.test(t.textContent)); if (b) b.click(); });
   await page.waitForSelector(".item-rel .tabpane:not(.hidden) table tbody tr", { timeout: T }).catch(() => {});
-  const facs = await page.$$eval(".item-rel .tabpane:not(.hidden) .tagx", (e) => e.map((x) => x.textContent.trim()));
+  const facs = await page.$$eval(".item-rel .tabpane:not(.hidden) .tbadge", (e) => e.map((x) => x.textContent.trim()));
   console.log(`reward-faction ${id}: tags=[${facs.join(",")}]`);
-  return facs.includes("Alliance") && facs.includes("Horde");
+  return facs.includes("A") && facs.includes("H");
 }
 
 // containers show their capacity on the item page: bags (class 1) and

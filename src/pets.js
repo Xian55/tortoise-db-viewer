@@ -172,7 +172,6 @@ export async function showPets() {
     ],
     rows: families,
     pageSize: 50,
-    groupable: true,
     sort: "name",
   });
 
@@ -265,7 +264,6 @@ export async function showPetFamily(id) {
     ],
     rows: npcs,
     pageSize: 50,
-    groupable: true,
     sort: "level",
   });
 }

@@ -69,13 +69,13 @@ async function testDungeonQuests(areaid, minQuests, expectTitle) {
   const rows = await page.$$eval(".zone-page .tabpane:not(.hidden) tbody tr", (r) => r.length);
   const hasQuestLink = (await page.$(".zone-page .tabpane:not(.hidden) a.ilink[href*='quest=']")) !== null;
   const headers = await page.$$eval(".zone-page .tabpane:not(.hidden) th", (e) => e.map((h) => h.textContent.replace(/[▲▼]/g, "").trim()));
-  // each quest carries a faction-eligibility badge (Alliance / Horde / Neutral)
-  const factions = await page.$$eval(".zone-page .tabpane:not(.hidden) tbody tr .tagx[class*='fac-']", (e) => [...new Set(e.map((x) => x.textContent.trim()))]);
+  // each quest carries a faction-eligibility badge (A / H / N)
+  const factions = await page.$$eval(".zone-page .tabpane:not(.hidden) tbody tr .tbadge", (e) => [...new Set(e.map((x) => x.textContent.trim()))]);
   const titles = await page.$$eval(".zone-page .tabpane:not(.hidden) tbody tr a.ilink[href*='quest=']", (e) => e.map((x) => x.textContent.trim()));
   const hasTitle = !expectTitle || titles.some((t) => t.includes(expectTitle));
   console.log(`dungeon-quests ${areaid}: rows=${rows} questLink=${hasQuestLink} headers=[${headers.join(",")}] factions=${JSON.stringify(factions)}${expectTitle ? ` hasTitle(${expectTitle})=${hasTitle}` : ""}`);
   return rows >= minQuests && hasQuestLink && headers.includes("Faction") && factions.length > 0
-    && factions.every((f) => ["Alliance", "Horde", "Neutral"].includes(f)) && hasTitle;
+    && factions.every((f) => ["A", "H", "N"].includes(f)) && hasTitle;
 }
 
 async function testDungeonNoMap(id, expectName) {

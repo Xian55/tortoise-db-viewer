@@ -293,6 +293,7 @@ const ENTITY_META = {
   npc: `SELECT name, custom FROM creatures WHERE entry = ?1`,
   quest: `SELECT title AS name, level, custom FROM quests WHERE entry = ?1`,
   spell: `SELECT name FROM spells WHERE entry = ?1`,
+  race: `SELECT custom FROM races WHERE id = ?1`,
 };
 export const qEntityMeta = (kind) => ENTITY_META[kind] || null;
 export const Q_ID_NPC = `SELECT entry, name, subname FROM creatures WHERE entry = ?1`;
@@ -1556,3 +1557,37 @@ export const Q_SUBZONE_LOOT = `
   LEFT JOIN item_display_info di ON di.ID = i.display_id
   GROUP BY i.entry
   ORDER BY i.quality DESC, i.item_level DESC LIMIT 1000`;
+
+// ---- races and classes (?race= / ?class= / ?races; tables from scripts/lib/races.mjs) ----
+export const Q_RACES = `
+  SELECT r.*, z.name AS zone_name, sz.name AS sub_name
+  FROM races r LEFT JOIN zones z ON z.areaid = r.zone LEFT JOIN subzones sz ON sz.entry = r.sub`;
+export const Q_RACE_CLASSES = `SELECT * FROM race_class`;
+// ?1 = a race, or 0 for all of them. `allowed` = the classes the race gets the spell on.
+export const Q_RACE_SPELLS = `
+  SELECT r.race, r.kind, r.class_mask AS allowed, r.state, r.old, s.*
+  FROM race_spell r JOIN spells s ON s.entry = r.spell
+  WHERE ?1 = 0 OR r.race = ?1 ORDER BY s.spell_level, s.entry`;
+export const Q_RACE_HOME = `SELECT id FROM factions WHERE name = ?1`;
+const GATED_ITEM = `SELECT i.entry, i.name, i.quality, i.item_level, i.required_level, di.icon
+  FROM items i LEFT JOIN item_display_info di ON di.ID = i.display_id`;
+export const Q_RACE_ITEMS = `${GATED_ITEM} WHERE i.allowable_race = ?1 AND i.hidden = 0 ORDER BY i.quality DESC, i.name`;
+export const Q_RACE_MOUNTS = `${GATED_ITEM} JOIN race_mount m ON m.item = i.entry WHERE m.race = ?1 ORDER BY i.required_level, i.name`;
+export const Q_CLASS_ITEMS = `${GATED_ITEM} WHERE i.allowable_class = ?1 AND i.hidden = 0 ORDER BY i.item_level DESC, i.quality DESC, i.name`;
+const GATED_QUEST = `
+  SELECT q.entry, q.title, q.level, q.minlevel, q.reqraces, gc.entry AS giver_id, gc.name AS giver
+  FROM quests q LEFT JOIN creatures gc ON gc.entry = (
+    SELECT r.id FROM creature_quest_start r JOIN creatures c2 ON c2.entry = r.id
+    WHERE r.quest = q.entry ORDER BY c2.name LIMIT 1)`;
+export const Q_RACE_QUESTS = `${GATED_QUEST} WHERE q.reqraces = ?1 AND q.hidden = 0 AND q.title <> '' ORDER BY q.minlevel, q.level, q.title`;
+export const Q_CLASS_QUESTS = `${GATED_QUEST} WHERE q.reqclasses & ?1 AND q.hidden = 0 AND q.title <> '' ORDER BY q.minlevel, q.level, q.title`;
+export const Q_CLASS_SPELLS = `
+  SELECT c.tree, c.src, c.level AS learned, s.* FROM class_spell c JOIN spells s ON s.entry = c.spell WHERE c.class = ?1 ORDER BY c.level, s.entry`;
+export const Q_CLASS_TRAINERS = `
+  SELECT c.entry, c.name, c.subname, c.level_min, c.level_max, c.team
+  FROM class_trainer t JOIN creatures c ON c.entry = t.npc WHERE t.class = ?1 ORDER BY c.name`;
+export const Q_CLASS_SETS = `
+  SELECT s.id, s.name, COUNT(*) AS pieces, MIN(i.item_level) AS ilvl_min, MAX(i.item_level) AS ilvl_max, MAX(i.required_level) AS reqlvl,
+    MAX(i.quality) AS quality
+  FROM item_sets s JOIN items i ON i.set_id = s.id AND i.hidden = 0
+  GROUP BY s.id HAVING MIN(CASE WHEN i.allowable_class > 0 THEN i.allowable_class END) = ?1 ORDER BY ilvl_max DESC, s.name`;

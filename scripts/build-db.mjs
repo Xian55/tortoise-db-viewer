@@ -15,6 +15,9 @@ import { statsFromColumns, statsFromAuras, statsFromEnchant } from "./lib/itemst
 import { deriveItemPeers } from "./lib/itempeers.mjs";
 import { buildStaging } from "./lib/staging.mjs";
 import { buildCmangosStaging } from "./lib/cmangos-adapter.mjs";
+import { bakeSpellText } from "./lib/spelltext.mjs";
+import { deriveRaces } from "./lib/races.mjs";
+import { questTeam } from "../src/constants.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SQL_DIR = process.env.SQL_DIR || join(ROOT, "..", "tortoise-wow", "sql", "base");
@@ -36,6 +39,7 @@ const CMANGOS_DB = process.env.CMANGOS_DB || "C:/Users/poler/Downloads/classic-s
 // the Turtle instance-map bounds fallback (vanilla art must not stand in for TBC
 // dungeons). The frontend has its own copy in the config.js dataset registry.
 const EXPANSION = process.env.EXPANSION || "vanilla";
+const MAX_LEVEL = EXPANSION === "tbc" ? 70 : 60;
 
 // Client-derived lookup JSONs under scripts/data are version-specific: SpellIcon ids,
 // the four index->value spell lookup DBCs, item sets, lock ids, creature families and
@@ -130,6 +134,9 @@ const STAGE_SPECS = (() => {
   // -> broadcast_text. What an NPC says when you talk to it (-> npc_gossip).
   add("gossip_menu", "tw_world_gossip_menu.sql");
   add("npc_text", "tw_world_npc_text.sql");
+  // Playable races and classes (-> lib/races.mjs)
+  for (const t of ["playercreateinfo", "playercreateinfo_spell", "player_levelstats", "player_classlevelstats",
+    "player_factionchange_mounts"]) add(t, `tw_world_${t}.sql`);
   return specs;
 })();
 
@@ -148,6 +155,14 @@ function* srcRows(table, file) {
   if (src.has(table)) yield* src.rows(table);
   else yield* iterRows(read(file), table);
 }
+
+// A small staged table as objects, [] when this source has no such table.
+const srcObjects = (table) => {
+  if (!src.has(table)) return [];
+  const cols = src.columns(table);
+  return [...src.rows(table)].map((r) => Object.fromEntries(cols.map((c, i) => [c, clean(r[i])])));
+};
+const raceHome = new Map(); // race -> { map, zone, sub }
 
 // ---- Generic importers (items, creatures, gameobjects, npc_vendor) ----
 function importSpec(spec) {
@@ -736,6 +751,12 @@ console.log("Importing spells + crafting graph...");
   ) VALUES (${Array(39).fill("?").join(",")})`);
   const sCreate = db.prepare(`INSERT INTO spell_creates VALUES (?,?,?,?,?,?)`);
   const sReag = db.prepare(`INSERT INTO spell_reagent VALUES (?,?,?)`);
+  // everything a $-code in spell text can ask for (lib/spelltext.mjs), by spell
+  const spellVals = new Map();
+  const three = (name) => [1, 2, 3].map((n) => at(`${name}${n}`));
+  const vPerLevel = three("effectRealPointsPerLevel"), vMult = three("effectMultipleValue"), vDmg = three("dmgMultiplier");
+  const vCombo = three("effectPointsPerComboPoint"), vChain = three("effectChainTarget");
+  const vCharges = at("procCharges"), vStack = at("stackAmount"), vTargets = at("maxAffectedTargets"), vMaxLvl = at("maxTargetLevel");
   let ns = 0, nc = 0, nr = 0;
   db.transaction(() => {
     for (const row of srcRows("spell_template", "tw_world_spell_template.sql")) {
@@ -769,6 +790,12 @@ console.log("Importing spells + crafting graph...");
         });
       }
 
+      const val = (i) => (i < 0 ? null : clean(row[i])), vals = (cols) => cols.map(val);
+      spellVals.set(e, {
+        s, d, ms: duration_ms, perLevel: vals(vPerLevel), mult: vals(vMult), dmgMult: vals(vDmg), combo: vals(vCombo), chain: vals(vChain),
+        misc: vals(effIdx.map((f) => f.m)), period: vals(effAmp), radius: effRadius.map((i) => spellLookups.radius[val(i)] ?? null),
+        proc: val(iProc), charges: val(vCharges), stack: val(vStack), targets: val(vTargets), maxTargetLevel: val(vMaxLvl), rangeMax: rng ? rng.max : null,
+      });
       sSpell.run(e, clean(row[iName]), clean(row[iDesc]), clean(row[iAura]), iconId,
         spellIconMap[iconId] || null, sk ? sk.skill : null,
         rank, clean(row[iSchool]), clean(row[iPower]),
@@ -820,38 +847,17 @@ console.log("Importing spells + crafting graph...");
   db.exec(`CREATE INDEX idx_spell_reagent_spell ON spell_reagent(spell)`);
   console.log(`  spells: ${ns} | creates: ${nc} | reagents: ${nr}`);
 
-  // Resolve CROSS-spell description tokens ($<id>s<n> / $<id>d<n>) -- a spell's
-  // text can reference another spell's value (e.g. Cheat Death's "$28846s1" = 160).
-  // The viewer's resolveSpellText only knows the spell's own $s1 tokens, so bake
-  // the cross-refs here using every spell's s/d values. Own-spell $s1 stays for render.
+  // Write the numbers the page cannot work out itself into the spell text (lib/spelltext.mjs).
   {
-    const vals = new Map();
-    for (const r of db.prepare(`SELECT entry, s1, s2, s3, d1, d2, d3, duration_ms FROM spells`).all()) vals.set(r.entry, r);
-    const valStr = (s, d) => (d > 1 ? `${s} to ${s + d - 1}` : String(s ?? 0));
-    const durStr = (ms) => (ms ? `${Number.isInteger(ms / 1000) ? ms / 1000 : (ms / 1000).toFixed(1)} sec` : "");
-    const fix = (t) => {
-      if (!t) return t;
-      return t
-        // scaled cross-spell refs: $/10;27418s2 = spell 27418's s2 / 10, $*N;<id>sM likewise
-        .replace(/\$\/(\d+);(\d+)s([123])/gi, (m, div, id, n) => { const r = vals.get(+id); return r ? valStr(Math.round((r[`s${n}`] || 0) / (+div)), 0) : m; })
-        .replace(/\$\*(\d+);(\d+)s([123])/gi, (m, mul, id, n) => { const r = vals.get(+id); return r ? valStr(Math.round((r[`s${n}`] || 0) * (+mul)), 0) : m; })
-        // $<id>s<n> (or bare $<id>s = effect 1): referenced spell's effect base value
-        .replace(/\$(\d+)s([123]?)/gi, (m, id, n) => { const r = vals.get(+id); if (!r) return m; const k = n || 1; return valStr(r[`s${k}`] || 0, r[`d${k}`] || 0); })
-        // $<id>d : referenced spell's duration (no index)
-        .replace(/\$(\d+)d(?![0-9])/gi, (m, id) => { const r = vals.get(+id); return r ? durStr(r.duration_ms || 0) : m; })
-        // drop any remaining unresolvable cross-spell tokens ($<id>a1, $<id>o1, ...)
-        // so they don't render as literal garbage (render strips $<letter> but not $<digit>)
-        .replace(/\$\d+[a-zA-Z]\d*%?/g, "");
-    };
     const upd = db.prepare(`UPDATE spells SET description = ?, auraDescription = ? WHERE entry = ?`);
     let nfix = 0;
     db.transaction(() => {
       for (const r of db.prepare(`SELECT entry, description, auraDescription FROM spells WHERE description LIKE '%$%' OR auraDescription LIKE '%$%'`).all()) {
-        const d = fix(r.description), a = fix(r.auraDescription);
+        const d = bakeSpellText(r.description, r.entry, spellVals, MAX_LEVEL), a = bakeSpellText(r.auraDescription, r.entry, spellVals, MAX_LEVEL);
         if (d !== r.description || a !== r.auraDescription) { upd.run(d, a, r.entry); nfix++; }
       }
     })();
-    console.log(`  resolved cross-spell desc tokens in ${nfix} spells`);
+    console.log(`  wrote values into the text of ${nfix} spells`);
   }
 }
 
@@ -2812,6 +2818,11 @@ console.log("Importing zones + spawn points...");
     return best ? { zone: best.areaid, sub: null } : NO_HOME;
   };
 
+  // where each race starts, placed like any spawn (-> lib/races.mjs)
+  for (const p of srcObjects("playercreateinfo")) {
+    if (!raceHome.has(p.race)) raceHome.set(p.race, { map: p.map, ...homeZone(p.map, p.position_x, p.position_y, p.position_z) });
+  }
+
   db.exec(`CREATE TABLE spawn_points (kind TEXT, id INTEGER, map INTEGER, x REAL, y REAL, zone INTEGER, sub INTEGER)`);
   const sSp = db.prepare(`INSERT INTO spawn_points VALUES (?,?,?,?,?,?,?)`);
   const loadSpawns = (file, table, kind) => {
@@ -3124,15 +3135,11 @@ console.log("Importing zones + spawn points...");
   }
 }
 
-// staging tables have served their purpose; drop them so VACUUM reclaims the
-// space (they hold the full raw mangos rows, much larger than the viewer tables).
-src.drop();
-
 // ---- Flag dev/junk rows so they're hidden from browse + search (kept in the DB
 // so direct links still resolve). Matches unambiguous markers only -- NOT a bare
 // "test" (that hits legit "Test of Faith", "Testament of Rexxar", ...). ----
 console.log("Flagging dev/junk rows...");
-const JUNK = /placeholder|deprecated|cancell?ed|\bunused\b|cashtest|qaspell|\[test\]|monster\s*-\s|\s-\s*qa\b|\(old\)/i;
+const JUNK = /placeholder|deprecated|cancell?ed|\bunused\b|cashtest|qaspell|\[test\]|dummy quest|monster\s*-\s|\s-\s*qa\b|\(old\)/i;
 const flagJunk = (table, ...cols) => {
   db.exec(`ALTER TABLE ${table} ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0`);
   const sel = `rowid AS rid, ${cols.join(", ")}`;
@@ -3147,6 +3154,21 @@ flagJunk("creatures", "name");
 flagJunk("quests", "title");
 flagJunk("spells", "name", "rank");
 flagJunk("maps", "name");
+
+console.log("Deriving races and classes...");
+{
+  const json = (name) => { const f = join(ROOT, "scripts", "data", name); return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null; };
+  const n = deriveRaces(db, {
+    rows: srcObjects, home: raceHome, lines: JSON.parse(readFileSync(clientData("skill-lines.json"), "utf8")),
+    talents: json(SQL_SOURCE === "cmangos" ? `talents-${EXPANSION}-cmangos.json` : "talents.json"),
+    vanilla: SQL_SOURCE === "cmangos" ? null : json("vanilla-races.json"), // the 1.12 side of "Changed" and "New"
+  });
+  console.log("  " + Object.entries(n).map(([k, v]) => `${k}: ${v}`).join(" | "));
+}
+
+// staging tables have served their purpose; drop them so VACUUM reclaims the
+// space (they hold the full raw mangos rows, much larger than the viewer tables).
+src.drop();
 
 // ---- Derived item peer baseline (powers the item page's "vs. typical …" card) ----
 // The cohort key (class/subclass/slot/quality/ilvl band, with a coarsening fallback)
@@ -3331,22 +3353,19 @@ console.log(`  buyable items: ${db.prepare("SELECT COUNT(*) n FROM items WHERE b
 // locked when EVERY quest that rewards/offers it is one side's, none neutral --
 // so the item browse can tag + filter faction-exclusive quest rewards even when
 // the item itself is race-unrestricted (allowable_race = -1). Mirrors
-// questFaction() in src/constants.js: RACE_ALLIANCE_ALL = 589 (77 | High Elf 512),
-// RACE_HORDE_ALL = 434 (178 | Goblin 256); the two masks are bit-disjoint.
+// questTeam() in src/constants.js, whose masks follow the dataset's own races.
 // quest_min_level = lowest MinLevel to accept a quest that rewards/offers the
 // item (0 = none/available from level 1), so the browse can show the *effective*
 // level to obtain a reward -- the item's own required_level is often 0 on rewards.
 db.exec(`ALTER TABLE items ADD COLUMN quest_faction INTEGER NOT NULL DEFAULT 0`);
 db.exec(`ALTER TABLE items ADD COLUMN quest_min_level INTEGER NOT NULL DEFAULT 0`);
 {
-  const A = 589, H = 434;
   const acc = new Map(); // item -> { a, h, n, min }
   for (const { item, rr, ml } of db.prepare(
     `SELECT qi.item AS item, q.reqraces AS rr, q.minlevel AS ml FROM quest_item qi
      JOIN quests q ON q.entry = qi.quest
      WHERE qi.role IN ('reward','choice') AND q.hidden = 0`).all()) {
-    const ally = (rr & A) !== 0 && (rr & H) === 0;
-    const horde = (rr & H) !== 0 && (rr & A) === 0;
+    const ally = questTeam(rr) === 1, horde = questTeam(rr) === 2;
     const e = acc.get(item) || { a: 0, h: 0, n: 0, min: Infinity };
     if (ally) e.a++; else if (horde) e.h++; else e.n++; // neutral = both/no restriction
     if (ml < e.min) e.min = ml;

@@ -112,8 +112,13 @@ export function qualityColor(q) {
   return (QUALITY[q] || QUALITY[1]).color;
 }
 
-function valStr(s, d) {
-  return d > 1 ? `${s} to ${s + d - 1}` : String(s);
+// No signs (a slow is stored as -50, the client says 50%) and no lost decimals ("0.5 sec").
+// Shared with the build, which writes the rest of the values in (scripts/lib/spelltext.mjs).
+export const num = (v) => String(+Math.abs(v || 0).toFixed(2));
+export const seconds = (ms) => (!ms ? "" : ms < 0 ? "until cancelled" : `${num(ms / 1000)} sec`);
+export const cooldown = (ms) => (!ms ? "" : ms % 60000 ? `${num(ms / 1000)} sec cooldown` : `${ms / 60000} min cooldown`);
+export function valStr(s, d) {
+  return d > 1 ? [s, s + d - 1].map(Math.abs).sort((a, b) => a - b).map(num).join(" to ") : num(s);
 }
 
 // Resolve spell description placeholders to numbers, then strip remaining codes.
@@ -128,19 +133,18 @@ export function resolveSpellText(text, sp) {
   const dur = sp.duration_ms || 0;
   const over = (n) => {
     const e = eff(n), base = sp[`s${n}`] || 0;
-    const ticks = e && e.period && dur ? Math.round(dur / e.period) : 1;
-    return String(base * (ticks || 1));
+    const ticks = e && e.period && dur > 0 ? Math.round(dur / e.period) : 1;
+    return num(base * (ticks || 1));
   };
-  const durStr = dur ? `${Number.isInteger(dur / 1000) ? dur / 1000 : (dur / 1000).toFixed(1)} sec` : "";
   return text
     // scaled own-effect tokens: "$/10;s1" = s1 / 10, "$*2;s1" = s1 * 2
-    .replace(/\$\/(\d+);s([123])/gi, (_, div, n) => valStr(Math.round((sp[`s${n}`] || 0) / (+div)), 0))
-    .replace(/\$\*(\d+);s([123])/gi, (_, mul, n) => valStr(Math.round((sp[`s${n}`] || 0) * (+mul)), 0))
+    .replace(/\$\/(\d+);s([123])/gi, (_, div, n) => num((sp[`s${n}`] || 0) / div))
+    .replace(/\$\*(\d+);s([123])/gi, (_, mul, n) => num((sp[`s${n}`] || 0) * mul))
     .replace(/\$o([123])/gi, (_, n) => over(+n))
     .replace(/\$s([123])/gi, (_, n) => valStr(sp[`s${n}`], sp[`d${n}`]))
     .replace(/\$t([123])/gi, (_, n) => { const e = eff(+n); return e && e.period ? String(e.period / 1000) : ""; })
     .replace(/\$a([123])/gi, (_, n) => { const e = eff(+n); return e && e.radius != null ? String(e.radius) : ""; })
-    .replace(/\$d(?![a-zA-Z0-9])/gi, durStr)
+    .replace(/\$d(?![a-zA-Z0-9])/gi, seconds(dur))
     .replace(/\$\{[^}]*\}/g, "")                    // ${...} math expressions
     .replace(/\$[gl][^;]*;/gi, "")                  // $g..:..; / $l..:..; gender/plural
     .replace(/\$[*/]?\d*;?\d*[a-z]*\d*%?/gi, "")    // any remaining spell-variable token
@@ -450,6 +454,11 @@ export function teamBadge(team) {
   const abbr = team === 1 ? "A" : team === 2 ? "H" : team === 3 ? "A/H" : "N";
   return `<span class="tbadge ${cls}" title="${teamLabel(team)}">${abbr}</span>`;
 }
+
+export const teamName = (team) => `${teamBadge(team)} ${teamLabel(team)}`;
+// The Faction column of every table with sides. `team` finds a row's side (constants.js
+// questTeam() for a quest).
+export const factionCol = (team = (r) => r.team) => ({ label: "Faction", cls: "muted", cell: (r) => teamBadge(team(r)), value: (r) => teamLabel(team(r)), group: (r) => teamName(team(r)) });
 
 // Spell link. icon is the basename (CDN or custom atlas); rendered only when set
 // (spells without an extracted icon degrade to a clean text link, no "?" image).

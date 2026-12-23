@@ -3,7 +3,7 @@
 // see the config.js DATASETS registry). Everything else is shared: TBC only ADDS ids
 // (gem item class, relic slot, rating stat types), and a vanilla row never carries them,
 // so those tables stay merged rather than forked.
-import { EXPANSION } from "./config.js";
+import { CORE, EXPANSION } from "./config.js";
 
 export const QUALITY = [
   { name: "Poor", color: "#9d9d9d" },
@@ -102,11 +102,6 @@ export const CLASS_MASK = [
   [1, "Warrior"], [2, "Paladin"], [4, "Hunter"], [8, "Rogue"], [16, "Priest"],
   [64, "Shaman"], [128, "Mage"], [256, "Warlock"], [1024, "Druid"],
 ];
-
-// allowable_race bitmask (1.12) grouped by faction (for the browse Faction filter
-// + tooltip). Alliance: Human/Dwarf/NightElf/Gnome. Horde: Orc/Undead/Tauren/Troll.
-export const RACE_ALLIANCE = 1 + 4 + 8 + 64;   // 77
-export const RACE_HORDE = 2 + 16 + 32 + 128;   // 178
 
 // profession skill_id -> name. Covers crafting + gathering (Jewelcrafting 755 is
 // backported on Tortoise). Used by the "Requires profession" browse filter
@@ -359,42 +354,35 @@ export function setClassMask(members) {
   return m;
 }
 
-// allowable_race bitmask. The two expansions DISAGREE about bit 512, so this table has
-// to be version-keyed rather than merged: on the 1.12 cores Turtle adds High Elf (512,
-// ALLIANCE) and Goblin (256, Horde) as custom playable races, while retail TBC uses 512
-// for Blood Elf (HORDE) and 1024 for Draenei (ALLIANCE). Treating 512 as Alliance on a
-// TBC dataset would put every Blood-Elf-only quest on the wrong side.
-const RACE_MASK_VANILLA = [
-  [1, "Human"], [2, "Orc"], [4, "Dwarf"], [8, "Night Elf"],
-  [16, "Undead"], [32, "Tauren"], [64, "Gnome"], [128, "Troll"],
+// Playable races: ChrRaces id, name, side (1 Alliance, 2 Horde) and home faction. A race's
+// bit in a race mask is 1 << (id - 1). Per dataset, because the games DISAGREE: 10 is Turtle's
+// High Elf (ALLIANCE) and TBC's Blood Elf (HORDE), and only Turtle has a playable Goblin.
+const RACES_VANILLA = [
+  [1, "Human", 1, "Stormwind"], [2, "Orc", 2, "Orgrimmar"], [3, "Dwarf", 1, "Ironforge"], [4, "Night Elf", 1, "Darnassus"],
+  [5, "Undead", 2, "Undercity"], [6, "Tauren", 2, "Thunder Bluff"], [7, "Gnome", 1, "Gnomeregan Exiles"], [8, "Troll", 2, "Darkspear Trolls"],
 ];
-const RACE_MASK_TBC = [
-  ...RACE_MASK_VANILLA, [512, "Blood Elf"], [1024, "Draenei"],
-];
-export const RACE_MASK = EXPANSION === "tbc" ? RACE_MASK_TBC : RACE_MASK_VANILLA;
-const RACE_ALL = RACE_MASK.reduce((a, [b]) => a | b, 0);
+const RACES_ADDED = EXPANSION === "tbc" ? [[10, "Blood Elf", 2, "Silvermoon City"], [11, "Draenei", 1, "Exodar"]]
+  : CORE === "turtle" ? [[9, "Goblin", 2, "Durotar Labor Union"], [10, "High Elf", 1, "Silvermoon Remnant"]] : [];
+export const RACES = [...RACES_VANILLA, ...RACES_ADDED].map(([id, name, team, home]) => ({ id, name, team, home, bit: 1 << (id - 1) }));
+const sideMask = (team) => RACES.filter((r) => r.team === team).reduce((m, r) => m | r.bit, 0);
+export const RACE_ALLIANCE_ALL = sideMask(1), RACE_HORDE_ALL = sideMask(2);
+const RACE_ALL = RACE_ALLIANCE_ALL | RACE_HORDE_ALL;
 
+// Names for an allowable-race gate: a whole side by its name, null when everyone may.
+// Server masks carry bits of races the dataset does not have, hence the & first.
 export function raceRestrictions(mask) {
-  if (!mask || mask === -1 || (mask & RACE_ALL) === RACE_ALL) return null;
-  if (mask === RACE_ALLIANCE) return ["Alliance"];
-  if (mask === RACE_HORDE) return ["Horde"];
-  const out = RACE_MASK.filter(([b]) => mask & b).map(([, n]) => n);
-  return out.length ? out : null;
+  const m = mask & RACE_ALL;
+  if (!m || m === RACE_ALL) return null;
+  if (m === RACE_ALLIANCE_ALL) return ["Alliance"];
+  if (m === RACE_HORDE_ALL) return ["Horde"];
+  return RACES.filter((r) => m & r.bit).map((r) => r.name);
 }
 
-// Faction a quest is offered to, from its allowable-race gate (quests.reqraces).
-// Turtle adds custom playable races on top of the 1.12 cores — High Elf (512,
-// Alliance) and Goblin (256, Horde) — so the common quest masks are 589 (Alliance)
-// and 434 (Horde). No gate (0), or both sides set, means anyone can pick it up.
-// TBC: 512 is Blood Elf (Horde) and 1024 Draenei (Alliance) -- the opposite side from
-// Turtle's High Elf (512). Observed TBC masks: 690 Alliance, 1101 Horde, 1791 = all ten.
-export const RACE_ALLIANCE_ALL = EXPANSION === "tbc" ? (RACE_ALLIANCE | 1024) : (RACE_ALLIANCE | 512);
-export const RACE_HORDE_ALL = EXPANSION === "tbc" ? (RACE_HORDE | 512) : (RACE_HORDE | 256);
-export function questFaction(reqraces) {
+// The side a quest is offered to, from its race gate (quests.reqraces), as an NPC's `team`:
+// 1 Alliance, 2 Horde, 0 anyone (no gate, or races of both sides).
+export function questTeam(reqraces) {
   const a = reqraces & RACE_ALLIANCE_ALL, h = reqraces & RACE_HORDE_ALL;
-  if (a && !h) return "Alliance";
-  if (h && !a) return "Horde";
-  return "Neutral";
+  return a && !h ? 1 : h && !a ? 2 : 0;
 }
 
 // quest_template.Type -> label (1.12 subset present in the data; unknown -> blank)

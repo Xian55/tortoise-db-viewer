@@ -9,7 +9,7 @@ import { qItemsIn, qItemStatsIn, qEnchantsIn, qRandomSuffixIn, qItemSocketsIn, q
 import { itemLink, questLink, spellLink, sourceTags, dungeonLink, npcLink, pct, iconImg, qualityColor, resolveSpellText, esc } from "./render.js";
 import { ftsQuery, trigramQuery } from "./search.js";
 import { loadSets, resolveWeights } from "./weightsets.js";
-import { GEAR_STAT_LABEL, STAT_WEIGHT_PRESETS, STAT_WEIGHT_PRESET_MAP, CLASS_MASK, MAX_LEVEL, SOCKET_COLOR, SOCKET_HEX, RACE_MASK, RACE_ALLIANCE_ALL, RACE_HORDE_ALL } from "./constants.js";
+import { GEAR_STAT_LABEL, STAT_WEIGHT_PRESETS, STAT_WEIGHT_PRESET_MAP, CLASS_MASK, MAX_LEVEL, SOCKET_COLOR, SOCKET_HEX, RACES } from "./constants.js";
 
 const KEY = "tw_characters";
 
@@ -120,25 +120,17 @@ function slotInvFor(k, eqInv) {
 
 // Playable races with the allowable_race bit + side. Lets upgrades drop items a race
 // can't use and opposite-faction quest rewards. Only applied when the race is set.
-//
-// Derived from RACE_MASK rather than listed here, because the bits are NOT stable
-// across expansions: 512 is Turtle's High Elf (Alliance) but TBC's Blood Elf (HORDE).
-// A hardcoded copy of this table is how a Draenei/Blood Elf import silently lost its
-// race -- the name matched nothing -- and how 512 would have been filed on the wrong
-// faction. RACE_MASK carries the 1.12 cores plus, on TBC, Blood Elf + Draenei; the
-// Turtle-custom playables are additions to the vanilla eight. Side comes from the same
-// masks quest gating uses, so the two can't disagree.
-const RACE_EXTRA = EXPANSION === "tbc" ? [] : [[512, "High Elf"], [256, "Goblin"]];
-const RACES = [...RACE_MASK, ...RACE_EXTRA]
-  .map(([bit, name]) => ({ bit, name, side: (bit & RACE_ALLIANCE_ALL) ? "A" : (bit & RACE_HORDE_ALL) ? "H" : null }))
+// The bits are not stable across datasets (512 is Turtle's High Elf, TBC's Blood Elf), so the
+// table comes from constants.js, which quest gating reads too.
+const PLAYABLE = RACES.map((r) => ({ bit: r.bit, name: r.name, side: r.team === 1 ? "A" : "H" }))
   .sort((a, b) => (a.side === b.side ? a.name.localeCompare(b.name) : (a.side === "A" ? -1 : 1)));
-const sideOfRace = (bit) => RACES.find((r) => r.bit === bit)?.side || null;
+const sideOfRace = (bit) => PLAYABLE.find((r) => r.bit === bit)?.side || null;
 // accept a race from the addon JSON as a bit number or a name ("Night Elf"/"NightElf")
 function raceBitFrom(v) {
   if (v == null || v === "") return null;
   if (typeof v === "number") return v;
   const s = String(v).toLowerCase().replace(/[^a-z]/g, "");
-  return RACES.find((r) => r.name.toLowerCase().replace(/[^a-z]/g, "") === s)?.bit || null;
+  return PLAYABLE.find((r) => r.name.toLowerCase().replace(/[^a-z]/g, "") === s)?.bit || null;
 }
 function classBitFrom(v) {
   if (v == null || v === "") return null;
@@ -487,8 +479,8 @@ function weaponSelect(sel) {
 function raceSelect(sel) {
   const opt = (r) => `<option value="${r.bit}"${r.bit === sel ? " selected" : ""}>${esc(r.name)}</option>`;
   return `<select id="charRace"><option value=""${sel ? "" : " selected"}>Any</option>
-    <optgroup label="Alliance">${RACES.filter((r) => r.side === "A").map(opt).join("")}</optgroup>
-    <optgroup label="Horde">${RACES.filter((r) => r.side === "H").map(opt).join("")}</optgroup></select>`;
+    <optgroup label="Alliance">${PLAYABLE.filter((r) => r.side === "A").map(opt).join("")}</optgroup>
+    <optgroup label="Horde">${PLAYABLE.filter((r) => r.side === "H").map(opt).join("")}</optgroup></select>`;
 }
 function classSelect(sel) {
   return `<select id="charClass"><option value=""${sel ? "" : " selected"}>Any</option>${
@@ -645,7 +637,7 @@ const filledCount = (ch) => Object.values(ch.slots || {}).filter((s) => s && s.i
 // here (the same reason the ?loadout= share link can just carry ch.slots).
 const toExportJson = (ch) => {
   const out = { name: ch.name };
-  if (ch.race) out.race = RACES.find((r) => r.bit === ch.race)?.name;
+  if (ch.race) out.race = PLAYABLE.find((r) => r.bit === ch.race)?.name;
   if (ch.cls) out.class = CLASS_MASK.find(([b]) => b === ch.cls)?.[1];
   out.slots = ch.slots || {};
   return JSON.stringify([out], null, 2);

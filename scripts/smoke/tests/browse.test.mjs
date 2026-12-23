@@ -27,7 +27,7 @@ async function testQuestRewardFactionBrowse() {
   const li = headers.indexOf("Faction");
   const facs = li < 0 ? [] : await page.$$eval(".browse table tbody tr",
     (rs, idx) => rs.map((r) => r.querySelectorAll("td")[idx]?.textContent.trim()).filter(Boolean), li);
-  const noHorde = facs.every((f) => f !== "Horde");
+  const noHorde = facs.every((f) => f !== "H");
   console.log(`browse quest-reward faction: rows=${rows} hasFactionCol=${li >= 0} tags=${facs.length} noHorde=${noHorde}`);
   return rows > 0 && li >= 0 && noHorde;
 }
@@ -256,6 +256,60 @@ async function testMegaMenu() {
   return subs > 5 && weaponLeaf && oneHanded && spellPreset;
 }
 
+// Every table offers the columns that put rows together, and each of them can be picked: a
+// heading for every group, none twice, and all rows still there. expect: a column -> its
+// first headings; null = that column must not be offered.
+async function testGroupBy(url, tab, expect) {
+  await nav(url);
+  await page.waitForSelector(".tabbar .tab, .browse table", { timeout: T });
+  if (tab) await page.evaluate((t) => [...document.querySelectorAll(".tab")].find((e) => e.textContent.trim().startsWith(t)).click(), tab);
+  const got = await page.evaluate(() => {
+    const el = (document.querySelector(".tabpane:not(.hidden) .dtable") || document.querySelector(".dtable")).parentElement;
+    const rows = () => el.querySelectorAll("tbody tr:not(.grouprow)").length, sel = () => el.querySelector("[data-groupby]");
+    const pick = (v) => { const s = sel(); s.value = v; s.dispatchEvent(new Event("change", { bubbles: true })); };
+    if (!sel()) return {};
+    pick("");
+    const all = rows();
+    return Object.fromEntries([...sel().options].slice(1).map((o) => { pick(o.value);
+      return [o.textContent.trim(), { same: rows() === all, heads: [...el.querySelectorAll(".grouprow")].map((h) => h.textContent.replace(/[▸▾]/g, "").trim()) }]; }));
+  });
+  console.log(`group by ${url} ${tab || ""}: ${JSON.stringify(Object.fromEntries(Object.entries(got).map(([k, v]) => [k, v.heads.slice(0, 4)])))}`);
+  return Object.values(got).every(({ same, heads }) => same && heads.length && heads.every(Boolean) && new Set(heads).size === heads.length)
+    && Object.entries(expect).every(([k, heads]) => (heads ? heads.every((h, i) => got[k]?.heads[i] === h) : !got[k]));
+}
+smoke("group by class quests", () => testGroupBy("?class=3", "Quests", { Faction: ["A Alliance", "H Horde"], Level: ["Level 1"] }));
+smoke("group by class trainers", () => testGroupBy("?class=3", "Trainers", { Faction: ["A Alliance", "H Horde"], Title: ["Hunter Trainer", "Pet Trainer"], Trainer: null }));
+smoke("group by zone npcs", () => testGroupBy("?zone=12", "NPCs", { Level: ["Level 1", "Level 1-2"] }));
+smoke("group by zone items, blank last", () => testGroupBy("?zone=1377", "Items", { iLvl: [], Item: null }));
+smoke("group by dungeon creatures", () => testGroupBy("?dungeon=409", "NPCs", { Rank: ["Elite", "World Boss"] }));
+smoke("group by drops", () => testGroupBy("?item=14047", "Dropped by", { Level: [], Location: [] }));
+smoke("group by not on a short list", () => testGroupBy("?race=4", "Classes", { Str: null, Class: null }));
+smoke("group by browse items", () => testGroupBy("?browse=items&class=4", null, { Slot: [], Name: null }));
+
+// The bar stays on one line down to where the hamburger takes over, and the lists of its
+// last entry stay on screen.
+async function testMenuFits() {
+  await nav("?");
+  await page.waitForSelector(".menubar .submenu", { timeout: T });
+  const top = await page.$$eval(".menubar > li > .nav", (e) => e.map((a) => a.textContent));
+  const more = await page.$$eval(".menubar > li:last-child > .submenu > li > .nav", (e) => e.map((a) => a.textContent));
+  const at = [];
+  for (const width of [1280, 1101]) {
+    await page.setViewport({ width, height: 800 });
+    await page.hover(".menubar > li:last-child > .nav");
+    await page.hover(".menubar > li:last-child > .submenu > li.has-sub > .nav");
+    await page.hover(".menubar > li:last-child .submenu .submenu > li.has-sub > .nav");
+    at.push(await page.evaluate(() => {
+      const open = [...document.querySelectorAll(".menubar .submenu")].filter((e) => e.offsetParent).map((e) => e.getBoundingClientRect());
+      return { open: open.length, inside: open.every((r) => r.left >= 0 && r.right <= innerWidth), wider: document.documentElement.scrollWidth - innerWidth,
+        lines: new Set([...document.querySelectorAll(".menubar > li")].map((e) => e.offsetTop)).size };
+    }));
+  }
+  console.log(`menu fits: [${top}] more=[${more}] ${JSON.stringify(at)}`);
+  return top.includes("Races") && !top.includes("Guides") && more[0] === "Guides"
+    && at.every((a) => a.open === 3 && a.inside && a.wider <= 0 && a.lines === 1);
+}
+
 // crafting browse: filtered to one profession, grouped, with skill-up brackets
 // (orange #ff8040 span) and a Source column (recipe link / Trainer badge).
 async function testCrafting() {
@@ -358,6 +412,7 @@ smoke("reagent no-req col", () => testReagentNoReq());
 smoke("subclass multi", () => testSubclassMulti());
 smoke("fishing pole cols", () => testFishingPoleCols());
 smoke("mega-menu", () => testMegaMenu());
+smoke("menu fits", testMenuFits);
 smoke("crafting prof=171", () => testCrafting());
 smoke("crafting enchanting", () => testCraftEnchanting());
 smoke("gathering prof", () => testGatheringProf());

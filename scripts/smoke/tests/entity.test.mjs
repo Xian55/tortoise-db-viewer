@@ -67,5 +67,9 @@ smoke("entity sound 6350", () => testEntity("?sound=6350", 6350, ["Length", "Sou
 smoke("entity icon inv_misc_pelt_wolf_01", () => testEntity("?icon=inv_misc_pelt_wolf_01", "inv_misc_pelt_wolf_01", ["Icon name", "Used by"], PLAIN, null));
 smoke("entity petfamily 1", () => testEntity("?petfamily=1", 1, ["Type", "Family ID", "Diet", "Tameable"], PLAIN, ".pet-panel"));
 smoke("entity petability bite", () => testEntity("?petability=bite", null, ["Type", "Ranks", "Learned by"], PLAIN, null));
+smoke("entity race 4", () => testEntity("?race=4", 4,
+  ["Faction", "Race ID", "Reputation", "Starts in", "Languages", "Classes", "Vs. Human", "Preview"], SITES, ".rcl"));
+smoke("entity class 3", () => testEntity("?class=3", 3,
+  ["Resource", "Class ID", "Races", "At level 60", "Quests", "Trainers", "Pets", "Talents"], SITES, ".trees"));
 smoke("plain share subzone 9", () => testPlainShare("?subzone=9"));
 smoke("no share on a filtered browse page", () => testNoShareOnBrowse("?browse=quests&zone=12"));

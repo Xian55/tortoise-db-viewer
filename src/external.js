@@ -39,7 +39,7 @@ const SITES = [
   },
   {
     id: "wowhead", label: "Wowhead", host: "wowhead.com", turtle: false,
-    paths: { item: "item", npc: "npc", quest: "quest", spell: "spell", object: "object", zone: "zone", faction: "faction", itemset: "item-set" },
+    paths: { item: "item", npc: "npc", quest: "quest", spell: "spell", object: "object", zone: "zone", faction: "faction", itemset: "item-set", race: "race", class: "class" },
     href: (p, id) => `https://www.wowhead.com/${WH_BRANCH}/${p}=${id}`,
   },
   {

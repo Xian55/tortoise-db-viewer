@@ -3,7 +3,7 @@
 // buildNavHtml() renders nested <ul>s; CSS opens them on hover (desktop) and
 // wireNav() toggles them on tap (mobile). Leaf <a class="nav"> links ride the
 // global SPA-nav handler in main.js.
-import { CREATURE_TYPE, PROFESSION, CONTINENT, CLASS_MASK, SPELL_SCHOOL, SPELL_CATEGORIES } from "./constants.js";
+import { CREATURE_TYPE, PROFESSION, CONTINENT, CLASS_MASK, RACES, SPELL_SCHOOL, SPELL_CATEGORIES } from "./constants.js";
 import { esc } from "./render.js";
 import { OWN_ITEM_MODELS } from "./config.js";
 
@@ -147,10 +147,31 @@ const SOUNDS = {
   ],
 };
 
+// The talent calculator sits in here: a menu entry of its own next to this one no longer
+// fits the line, and cuts off the dataset switch first.
+const CLASSES = {
+  label: "Classes", href: "?races",
+  children: [
+    { label: "Races & Classes", href: "?races" },
+    { label: "Talent Calculator", href: "?talents" },
+    ...CLASS_MASK.map(([bit, name]) => ({ label: name, href: `?class=${Math.log2(bit) + 1}` })),
+  ],
+};
+
+// Alliance first, then Horde, like the row on the race pages.
+const RACE_MENU = {
+  label: "Races", href: "?races",
+  children: [
+    { label: "Races & Classes", href: "?races" },
+    ...[1, 2].flatMap((team) => RACES.filter((r) => r.team === team)).map((r) => ({ label: r.name, href: `?race=${r.id}` })),
+  ],
+};
+
 // Utilities grouped under "More" so the menubar fits one line (no wrap).
 const MORE = {
   label: "More",
   children: [
+    GUIDES,
     { label: "Characters", href: "?characters" },
     // The models are Turtle-client extractions and a display id is not a shared
     // namespace, so on any other dataset the room can only refuse -- a menu entry that
@@ -167,12 +188,12 @@ export const MENU = [
   ITEMS,
   NPCS,
   { label: "Quests", href: "?browse=quests" },
+  CLASSES,
+  RACE_MENU,
   SPELLS,
   CRAFTING,
   { label: "Factions", href: "?browse=factions" },
   ZONES,
-  GUIDES,
-  { label: "Talents", href: "?talents" },
   SOUNDS,
   MORE,
 ];

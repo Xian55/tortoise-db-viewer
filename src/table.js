@@ -8,8 +8,10 @@
 //   group() renders the group-header label when grouped by this column (defaults to
 //   the cell) -- use it when the cell shows a member (e.g. a recipe link) but the
 //   group key is a category (e.g. "Recipe").
-// opts: { pageSize, groupable, group } — groupable shows a "Group by" selector;
-//   group is the default column index to group by (null = none).
+//   members:(row)=>rows opens a folded row up while grouped by this column (a spell -> its ranks).
+// opts: { pageSize, groupable, group } — a "Group by" selector appears by itself where
+//   grouping helps (see groupOptions); groupable:false never shows it. group is the default
+//   column (index or key) to group by (null = none).
 // Selection (opt-in): pass selectable:true + rowKey:(row)=>id to add a checkbox
 //   column with per-row, per-group, and select-all checkboxes. Selection is a Set
 //   of row keys that survives sort/paging/grouping. onSelectionChange(count, rows)
@@ -29,6 +31,28 @@ function psRead() {
 }
 function psWrite(v) { try { localStorage.setItem(PS_STORE, isFinite(v) ? String(v) : "all"); } catch { /* ignore */ } }
 
+// The columns worth grouping by: at least half of the rows that have a value share it with
+// another row, and there is more than one group. A short list needs no grouping, unless a
+// column opens its rows up (members). The default group is always offered, a column with
+// group:false never.
+const GROUP_MIN = 10;
+function groupOptions(columns, rows, group) {
+  return columns.map((c, i) => {
+    if (i === group || c.members) return i;
+    if (rows.length < GROUP_MIN || !c.label || c.group === false) return -1;
+    const n = new Map();
+    let empty = 0;
+    for (const r of rows) {
+      const v = c.value ? c.value(r) : stripTags(c.cell(r));
+      if (v == null || v === "" || (c.num && !v)) empty++;
+      else n.set(v, (n.get(v) || 0) + 1);
+    }
+    let shared = 0;
+    for (const k of n.values()) if (k > 1) shared += k;
+    return n.size + (empty ? 1 : 0) > 1 && shared && shared * 2 >= rows.length - empty ? i : -1;
+  }).filter((i) => i >= 0);
+}
+
 // Drop columns flagged hideEmpty (no row renders a value) or hideUniform (every
 // row renders the same single value) -- e.g. a profession trainer's Profession
 // column (all rows the same), or a Level column that's empty for every row.
@@ -45,7 +69,7 @@ function hideCols(columns, rows) {
   });
 }
 
-export function createTable(container, { columns, rows, pageSize = Infinity, groupable = false, group = null, startCollapsed = false, sort = null, dir = "a", onState, selectable = false, rowKey = null, onSelectionChange }) {
+export function createTable(container, { columns, rows, pageSize = Infinity, groupable = true, group = null, startCollapsed = false, sort = null, dir = "a", onState, selectable = false, rowKey = null, onSelectionChange }) {
   columns = hideCols(columns, rows);
   const colKey = (i) => (i == null ? "" : (columns[i].key || columns[i].label));
   const findCol = (key) => {
@@ -53,19 +77,37 @@ export function createTable(container, { columns, rows, pageSize = Infinity, gro
     const i = columns.findIndex((c) => (c.key || c.label) === key);
     return i < 0 ? null : i;
   };
+  const rowsFor = (g) => (g != null && columns[g].members ? rows.flatMap(columns[g].members) : rows.slice());
   const state = {
-    rows: rows.slice(), page: 0,
+    rows: [], page: 0,
     sort: findCol(sort), dir: dir === "d" ? "d" : "a",
     group: typeof group === "number" ? group : findCol(group),
     collapsed: new Set(),
     selected: new Set(),
   };
+  state.rows = rowsFor(state.group);
+  const options = groupable ? groupOptions(columns, rows, state.group) : [];
   // Finite-default tables (browse, tabbed lists) honour the persisted global rows-per-page;
   // show-all tables (pageSize omitted => Infinity) stay show-all but still get the dropdown.
   state.pageSize = isFinite(pageSize) ? (psRead() ?? pageSize) : pageSize;
   const emit = () => onState && onState({ sort: colKey(state.sort), dir: state.dir, group: colKey(state.group) });
 
   const keyOf = (col, row) => (col.value ? col.value(row) : stripTags(col.cell(row)));
+  // Rows belong together when the reader sees the same thing (levels 10 and 10-12 sort alike
+  // but are two groups), or by value where the column names its groups itself.
+  const groupKeys = new Map();
+  const groupKey = (row) => {
+    if (!groupKeys.has(row)) {
+      const c = columns[state.group];
+      groupKeys.set(row, String((!c.group && stripTags(c.cell(row))) || (c.num && !c.group ? "" : keyOf(c, row) ?? "")));
+    }
+    return groupKeys.get(row);
+  };
+  // "Level 10" and "Location —": a bare number or nothing at all is no heading.
+  const groupHead = (c, row) => {
+    const h = c.group ? c.group(row) : c.cell(row), text = stripTags(h), blank = !text && !/<(img|svg)/.test(h);
+    return blank || (c.num && !c.group && /\d/.test(text)) ? `<span class="muted">${esc(c.label)}</span> ${blank ? "—" : h}` : h;
+  };
   const rkey = (row) => String(rowKey ? rowKey(row) : keyOf(columns[0], row));
   const selectedRows = () => state.rows.filter((r) => state.selected.has(rkey(r)));
   const emitSel = () => onSelectionChange && onSelectionChange(state.selected.size, selectedRows());
@@ -83,7 +125,7 @@ export function createTable(container, { columns, rows, pageSize = Infinity, gro
   }
   function applyOrder() {
     const comps = [];
-    if (state.group != null) comps.push(cmp(columns[state.group], "a"));
+    if (state.group != null) comps.push((a, b) => !groupKey(a) - !groupKey(b), cmp(columns[state.group], "a"), (a, b) => groupKey(a).localeCompare(groupKey(b)));
     if (state.sort != null) comps.push(cmp(columns[state.sort], state.dir));
     if (!comps.length) return;
     state.rows.sort((a, b) => { for (const c of comps) { const r = c(a, b); if (r) return r; } return 0; });
@@ -115,15 +157,12 @@ export function createTable(container, { columns, rows, pageSize = Infinity, gro
       // data-label drives the mobile stacked-card layout (each cell shows its header).
       const cells = dcols.map((c) => `<td data-label="${esc(c.label)}"${c.cls ? ` class="${c.cls}"` : ""}>${c.cell(r)}</td>`).join("");
       if (grouped) {
-        const g = keyOf(gcol, r), gk = String(g), col = state.collapsed.has(gk);
-        if (g !== prev) {
+        const gk = groupKey(r), col = state.collapsed.has(gk);
+        if (gk !== prev) {
           const gsel = selectable ? `<td class="selcol"><input type="checkbox" aria-label="Select group" data-selgroup="${esc(gk)}"></td>` : "";
-          // header labels the group; gcol.group(row) lets a column show the group
-          // key (e.g. "Recipe") instead of a member's cell (a specific recipe link)
-          const ghead = gcol.group ? gcol.group(r) : gcol.cell(r);
           body += `<tr class="grouprow${col ? " collapsed" : ""}" data-group="${esc(gk)}">${gsel}<td colspan="${dcols.length}">` +
-            `<span class="caret">${col ? "▸" : "▾"}</span>${ghead}</td></tr>`;
-          prev = g;
+            `<span class="caret">${col ? "▸" : "▾"}</span>${groupHead(gcol, r)}</td></tr>`;
+          prev = gk;
         }
         body += `<tr data-group="${esc(gk)}"${col ? ' style="display:none"' : ""}>${selTd(r)}${cells}</tr>`;
       } else {
@@ -131,9 +170,9 @@ export function createTable(container, { columns, rows, pageSize = Infinity, gro
       }
     }
 
-    const groupSel = groupable ? `<div class="groupctl"><label>Group by</label><select data-groupby aria-label="Group by column">
+    const groupSel = options.length ? `<div class="groupctl"><label>Group by</label><select data-groupby aria-label="Group by column">
       <option value=""${state.group == null ? " selected" : ""}>None</option>
-      ${columns.map((c, i) => `<option value="${i}"${state.group === i ? " selected" : ""}>${esc(c.label)}</option>`).join("")}
+      ${options.map((i) => `<option value="${i}"${state.group === i ? " selected" : ""}>${esc(columns[i].label)}</option>`).join("")}
     </select></div>` : "";
 
     const long = state.rows.length > PS_MIN; // enough rows to warrant the paging tools
@@ -149,7 +188,7 @@ export function createTable(container, { columns, rows, pageSize = Infinity, gro
     }<option value="all"${showAll ? " selected" : ""}>All</option></select></label>` : "";
     const jumpBtn = (d, txt) => `<button type="button" class="tbl-jump" data-jump="${d}" title="Jump to ${d} of table">${txt}</button>`;
 
-    const topbar = (groupable || long) ? `<div class="tabletop">${groupSel || "<span></span>"}` +
+    const topbar = (options.length || long) ? `<div class="tabletop">${groupSel || "<span></span>"}` +
       `<div class="table-tools">${sizeSel}${pagerHtml()}${long ? jumpBtn("bottom", "↓ Bottom") : ""}</div></div>` : "";
     const botbar = long ? `<div class="tablebot">${pagerHtml()}${jumpBtn("top", "↑ Top")}</div>` : "";
 
@@ -163,9 +202,8 @@ export function createTable(container, { columns, rows, pageSize = Infinity, gro
     const selN = selectedRows().length;
     const allCb = container.querySelector("[data-selall]");
     if (allCb) { allCb.checked = total > 0 && selN === total; allCb.indeterminate = selN > 0 && selN < total; }
-    const gcol = state.group != null ? columns[state.group] : null;
-    if (gcol) container.querySelectorAll("[data-selgroup]").forEach((cb) => {
-      const inG = state.rows.filter((r) => String(keyOf(gcol, r)) === cb.dataset.selgroup);
+    if (state.group != null) container.querySelectorAll("[data-selgroup]").forEach((cb) => {
+      const inG = state.rows.filter((r) => groupKey(r) === cb.dataset.selgroup);
       const s = inG.filter((r) => state.selected.has(rkey(r))).length;
       cb.checked = inG.length > 0 && s === inG.length;
       cb.indeterminate = s > 0 && s < inG.length;
@@ -215,7 +253,7 @@ export function createTable(container, { columns, rows, pageSize = Infinity, gro
       return;
     }
     const sel = e.target.closest("[data-groupby]");
-    if (sel) { state.group = sel.value === "" ? null : +sel.value; state.collapsed.clear(); state.page = 0; render(); emit(); return; }
+    if (sel) { state.group = sel.value === "" ? null : +sel.value; state.rows = rowsFor(state.group); groupKeys.clear(); state.collapsed.clear(); state.page = 0; render(); emit(); return; }
     if (!selectable) return;
     const row = e.target.closest("[data-selrow]");
     if (row) {
@@ -224,8 +262,8 @@ export function createTable(container, { columns, rows, pageSize = Infinity, gro
     }
     const grp = e.target.closest("[data-selgroup]");
     if (grp) {
-      const gcol = columns[state.group], on = e.target.checked;
-      for (const r of state.rows) if (String(keyOf(gcol, r)) === grp.dataset.selgroup) {
+      const on = e.target.checked;
+      for (const r of state.rows) if (groupKey(r) === grp.dataset.selgroup) {
         if (on) state.selected.add(rkey(r)); else state.selected.delete(rkey(r));
       }
       render(); emitSel(); return;
@@ -240,8 +278,7 @@ export function createTable(container, { columns, rows, pageSize = Infinity, gro
   // optionally start with every group collapsed (e.g. quest objective items ->
   // expand to reveal each item's drop sources).
   if (startCollapsed && state.group != null) {
-    const gcol = columns[state.group];
-    for (const r of state.rows) state.collapsed.add(String(keyOf(gcol, r)));
+    for (const r of state.rows) state.collapsed.add(groupKey(r));
   }
 
   render();
