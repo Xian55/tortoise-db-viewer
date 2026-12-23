@@ -228,6 +228,41 @@ async function testSubclassMulti() {
   return checked.length === 5 && ["0", "4", "7", "13", "15"].every((v) => checked.includes(v));
 }
 
+// Every class that has parts offers them: a real subclass, or the kind the build works out
+// for consumables, trade goods and miscellaneous items. has: a part -> an item in it.
+async function testSubtypes(cls, field, has) {
+  for (const [part, name] of Object.entries(has)) {
+    await nav(`?browse=items&class=${cls}&${field}=${part}&q=${encodeURIComponent(name)}`);
+    await page.waitForSelector(`[data-multi="${field}"]`, { timeout: T });
+    const r = await page.evaluate((f) => ({
+      checked: [...document.querySelectorAll(`[data-multi="${f}"] [data-mv]:checked`)].map((c) => c.value).join(),
+      offered: document.querySelectorAll(`[data-multi="${f}"] [data-mv]`).length,
+      names: [...document.querySelectorAll('td[data-label="Name"] a')].map((a) => a.textContent.trim()),
+    }), field);
+    console.log(`subtype ${cls}/${part}: offered=${r.offered} checked=${r.checked} names=${r.names.slice(0, 3)}`);
+    if (r.checked !== part || r.offered < 2 || !r.names.includes(name)) return false;
+  }
+  return true;
+}
+
+// A mixed list says what each item is and can be grouped by it; picking another class drops
+// the old part; the menu goes straight to a part and the item page links back to it.
+async function testSubtypeLinks() {
+  await nav("?browse=items&class=0&kind=potion,elixir&groupby=type");
+  await page.waitForSelector("tr.grouprow", { timeout: T });
+  const groups = await page.$$eval("tr.grouprow", (e) => e.map((x) => x.dataset.group));
+  await page.select('[data-f="class"]', "7");
+  await page.waitForFunction(() => location.search.includes("class=7"), { timeout: T });
+  const dropped = !(await page.evaluate(() => location.search)).includes("kind=");
+  const menu = await page.$$eval('.menubar a[href*="browse=items&class="]', (a) => a.map((x) => x.getAttribute("href")));
+  await nav("?item=929");
+  await page.waitForSelector(".item-classline", { timeout: T });
+  const back = await page.$eval('.item-classline a[href*="kind="]', (a) => `${a.textContent} ${a.getAttribute("href")}`);
+  console.log(`subtype-links: groups=${groups} dropped=${dropped} back=${back}`);
+  return groups.join() === "Elixir,Potion" && dropped && back === "Potion ?browse=items&class=0&kind=potion"
+    && ["class=0&kind=flask", "class=7&kind=herb", "class=15&kind=toy", "class=1&subclass=2", "class=9&subclass=6"].every((l) => menu.includes(`?browse=items&${l}`));
+}
+
 // Fishing poles (class=2 subclass=20) swap the weapon DPS/Speed columns for a
 // "+N Fishing" column; Big Iron Fishing Pole (6367) carries +20.
 async function testFishingPoleCols() {
@@ -439,6 +474,16 @@ smoke("browse criteria", () => testBrowseCriteria());
 smoke("reagent no-req col", () => testReagentNoReq());
 smoke("subclass multi", () => testSubclassMulti());
 smoke("fishing pole cols", () => testFishingPoleCols());
+smoke("subtypes consumable", () => testSubtypes(0, "kind", { potion: "Major Healing Potion", elixir: "Elixir of the Mongoose", flask: "Flask of the Titans",
+  food: "Tough Jerky", bandage: "Linen Bandage", scroll: "Scroll of Strength", poison: "Deadly Poison", cosmetic: "Winterspring White" }));
+smoke("subtypes trade goods", () => testSubtypes(7, "kind", { cloth: "Linen Cloth", leather: "Light Leather", metal: "Copper Ore", gem: "Malachite",
+  herb: "Silverleaf", meat: "Goretusk Liver", enchanting: "Strange Dust", parts: "Copper Tube", supplies: "Coarse Thread" }));
+smoke("subtypes miscellaneous", () => testSubtypes(15, "kind", { toy: "Orb of Deception", openable: "Ornate Bronze Lockbox" }));
+smoke("subtypes container", () => testSubtypes(1, "subclass", { 2: "Herb Pouch", 6: "Mining Bag" }));
+smoke("subtypes projectile", () => testSubtypes(6, "subclass", { 2: "Rough Arrow", 3: "Light Shot" }));
+smoke("subtypes quiver", () => testSubtypes(11, "subclass", { 2: "Heavy Quiver", 3: "Small Ammo Pouch" }));
+smoke("subtypes recipe", () => testSubtypes(9, "subclass", { 4: "Plans: Lionheart Helm", 5: "Recipe: Westfall Stew" }));
+smoke("subtype links", testSubtypeLinks);
 smoke("mega-menu", () => testMegaMenu());
 smoke("menu fits", testMenuFits);
 smoke("crafting prof=171", () => testCrafting());

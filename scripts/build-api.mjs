@@ -18,13 +18,13 @@ import { fileURLToPath } from "url";
 import { openDatabase } from "./lib/sqlite.mjs";
 import * as Q from "../src/queries.js";
 import { renderTooltip, spellTooltip, esc } from "../src/render.js";
-import { QUALITY, ITEM_CLASS, WEAPON_SUBCLASS, ARMOR_SUBCLASS, INV_TYPE, BONDING,
+import { QUALITY, ITEM_CLASS, ITEM_SUBCLASS, ITEM_KIND, INV_TYPE, BONDING,
   CREATURE_TYPE, CREATURE_RANK, QUEST_TYPE, questZoneLabel, npcRoles, DMG_SCHOOL, RESISTANCES } from "../src/constants.js";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const OUT = resolve(ROOT, process.env.OUT_DIR || "dist");
 const DB = process.env.DB_PATH || join(ROOT, "public", "data", "tortoise.sqlite");
-const API_VERSION = "4"; // bump when the JSON shape changes (shifts the CI hash-gate)
+const API_VERSION = "5"; // bump when the JSON shape changes (shifts the CI hash-gate)
 const HASH_ONLY = process.env.HASH_ONLY === "1";
 const ONLY = new Set((process.env.API_ONLY || "").split(",").map((s) => s.trim()).filter(Boolean));
 const LIMIT = Number(process.env.API_LIMIT) || 0;
@@ -49,7 +49,7 @@ db.exec("BEGIN");
 // ---- label helpers ----
 const qual = (q) => ({ id: q || 0, name: (QUALITY[q] || QUALITY[1]).name, color: (QUALITY[q] || QUALITY[1]).color });
 const subclassOf = (it) => {
-  const n = it.class === 2 ? WEAPON_SUBCLASS[it.subclass] : it.class === 4 ? ARMOR_SUBCLASS[it.subclass] : null;
+  const n = ITEM_SUBCLASS[it.class]?.[it.subclass];
   return n ? { id: it.subclass, name: n } : null;
 };
 const slotOf = (it) => (INV_TYPE[it.inventory_type] ? { id: it.inventory_type, name: INV_TYPE[it.inventory_type] } : null);
@@ -128,6 +128,7 @@ function itemJson(id) {
     icon: it.icon || "",
     class: { id: it.class, name: ITEM_CLASS[it.class] || "" },
     subclass: subclassOf(it),
+    kind: ITEM_KIND[it.kind] ? { id: it.kind, name: ITEM_KIND[it.kind] } : null,
     slot: slotOf(it),
     itemLevel: it.item_level || 0,
     requiredLevel: it.required_level || 0,

@@ -1,5 +1,5 @@
 import {
-  QUALITY, ITEM_CLASS, WEAPON_SUBCLASS, ARMOR_SUBCLASS, INV_TYPE, STAT_TYPE,
+  QUALITY, ITEM_CLASS, WEAPON_SUBCLASS, ARMOR_SUBCLASS, CONTAINER_SUBCLASS, INV_TYPE, STAT_TYPE,
   BONDING, DMG_SCHOOL, SPELL_TRIGGER, RESISTANCES, ITEM_SOURCE, REP_STANDING, POWER_TYPE, classRestrictions, setClassMask, money,
   PROFESSION_LABEL, SOCKET_HEX, socketColorName,
 } from "./constants.js";
@@ -184,7 +184,7 @@ export function renderTooltip(it, { spellMap = new Map(), linkSpells = false, se
 
   // container capacity (bags = class 1; quivers/ammo pouches = class 11)
   if (it.container_slots) {
-    const kind = it.class === 11 ? (it.subclass === 3 ? "Ammo Pouch" : "Quiver") : "Bag";
+    const kind = it.class === 11 ? (it.subclass === 3 ? "Ammo Pouch" : "Quiver") : CONTAINER_SUBCLASS[it.subclass] || "Bag";
     line(`${it.container_slots} Slot ${kind}`);
   }
 

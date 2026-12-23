@@ -3,9 +3,9 @@
 // buildNavHtml() renders nested <ul>s; CSS opens them on hover (desktop) and
 // wireNav() toggles them on tap (mobile). Leaf <a class="nav"> links ride the
 // global SPA-nav handler in main.js.
-import { CREATURE_TYPE, PROFESSION, CONTINENT, CLASS_MASK, RACES, SPELL_SCHOOL, SPELL_CATEGORIES } from "./constants.js";
+import { CREATURE_TYPE, PROFESSION, CONTINENT, CLASS_MASK, RACES, SPELL_SCHOOL, SPELL_CATEGORIES, ITEM_SUBCLASS, ITEM_KIND } from "./constants.js";
 import { esc } from "./render.js";
-import { OWN_ITEM_MODELS } from "./config.js";
+import { OWN_ITEM_MODELS, CORE, EXPANSION } from "./config.js";
 
 const item = (qs) => `?browse=items&${qs}`;
 
@@ -61,20 +61,32 @@ const ARMOR = {
   ],
 };
 
+// The other classes split by their subclass, or by the kind the build works out for them.
+// Only parts this dataset has items of: toys, cosmetics and two of the bags are Turtle's.
+const TURTLE = CORE === "turtle", TBC = EXPANSION === "tbc";
+const bySubclass = (label, cls, ids) => ({ label, href: item(`class=${cls}`),
+  children: ids.map((id) => ({ label: ITEM_SUBCLASS[cls][id], href: item(`class=${cls}&subclass=${id}`) })) });
+const byKind = (label, cls, kinds) => ({ label, href: item(`class=${cls}`),
+  children: kinds.filter(Boolean).map((k) => ({ label: ITEM_KIND[k], href: item(`class=${cls}&kind=${k}`) })) });
+
 const ITEMS = {
   label: "Items", href: "?browse=items",
   children: [
     WEAPONS, ARMOR,
-    { label: "Containers", href: item("class=1") },
-    { label: "Consumables", href: item("class=0") },
-    { label: "Trade Goods", href: item("class=7") },
-    { label: "Projectiles", href: item("class=6") },
-    { label: "Quivers", href: item("class=11") },
-    { label: "Recipes", href: item("class=9") },
+    bySubclass("Containers", 1, [0, 1, 2, 3, ...(TURTLE ? [4, 6, 7, 8, 9] : TBC ? [4, 5, 6, 7] : [])]),
+    byKind("Consumables", 0, ["potion", "elixir", "flask", "food", "bandage", "restore", "scroll", "poison", "enhancement",
+      "firework", TURTLE && "cosmetic", TURTLE && "book", "openable", "other"]),
+    byKind("Trade Goods", 7, ["cloth", "leather", "metal", !TBC && "gem", "herb", "meat", TBC && "elemental", "enchanting",
+      (TURTLE || TBC) && "jewel", "parts", "explosives", "devices", !TBC && "enhancement", "supplies", "other"]),
+    ...(TBC ? [bySubclass("Gems", 3, [0, 1, 2, 3, 4, 5, 6, 7, 8])] : []),
+    bySubclass("Projectiles", 6, [2, 3]),
+    bySubclass("Quivers", 11, [2, 3]),
+    bySubclass("Recipes", 9, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, ...(TURTLE || TBC ? [10] : [])]),
     { label: "Quest", href: item("class=12") },
     { label: "Keys", href: item("class=13") },
     { label: "Mounts", href: item("mount=1") },
-    { label: "Miscellaneous", href: item("class=15") },
+    byKind("Miscellaneous", 15, ["pet", "mount", TURTLE && "toy", TURTLE && "cosmetic", TBC && "holiday", "openable",
+      "queststart", "turnin", "material", TBC && "reagent", "readable", "junk", "other"]),
     { label: "Item Sets", href: "?browse=itemsets" },
   ],
 };

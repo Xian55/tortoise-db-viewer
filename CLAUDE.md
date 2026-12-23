@@ -85,6 +85,13 @@ public/icons/custom-atlas.{webp,json} the shippable atlas (render.js draws sprit
     must ignore size 0: a map whose page was left would write its state into the next url.
     `refit()` keeps the place in view and the whole parchment as the furthest zoom out. It
     lifts `maxBounds` while it works, or Leaflet's own pan lands the map off centre.
+- **The Subtype filter covers every item class with parts.** Weapons, armor, containers, projectiles,
+  quivers and recipes use their `subclass` (`constants.js` `ITEM_SUBCLASS`). Consumables, trade goods
+  and miscellaneous have no usable one (1.12 files nearly all of them under 0), so the build works out
+  `items.kind` (`scripts/lib/itemkind.mjs`, labels `ITEM_KIND`, url `kind=`) from the Use spell, its
+  cooldown group, where the item comes from and which profession uses it. No item ids. Score a rule
+  change against cmangos TBC, which did split these classes. `bag_family` is a number in 1.12, bits in
+  TBC, and means different bags on Turtle and cmangos. Optional schema: `caps().itemKind`.
 - **Search is unified + FTS-backed.** `?search=` renders a tabbed page across
   items/NPCs/quests/dungeons/zones/subzones; the top-bar input also shows a live flat
   top-5 dropdown (`src/search.js`, `runSearch()` + `initSearchDropdown()`). Items,
