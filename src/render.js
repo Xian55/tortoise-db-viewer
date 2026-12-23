@@ -9,6 +9,21 @@ const REQ_SKILL_LABEL = { ...PROFESSION_LABEL, 762: "Riding", 433: "Cooking", 12
 
 const SRC_LABEL = Object.fromEntries(ITEM_SOURCE);
 const SRC_ORDER = ITEM_SOURCE.map(([k]) => k);
+// Line icons for the action buttons (Compare / Share / Open in / Chat link / JSON). Inline
+// SVG rather than emoji: an emoji brings its own colours and size on every platform, so a
+// row of them never lines up and never follows the button's hover colour.
+const UI_ICON = {
+  compare: "M12 4v16M7 20h10M5 7h14M5 7l-3 6a3 3 0 0 0 6 0zM19 7l-3 6a3 3 0 0 0 6 0z",
+  share: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+  open: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
+  chat: "M4 5h16v11H9l-5 4z",
+  json: "M8 4c-2 0-3 1-3 3v2c0 1.5-1 3-2 3 1 0 2 1.5 2 3v2c0 2 1 3 3 3M16 4c2 0 3 1 3 3v2c0 1.5 1 3 2 3-1 0-2 1.5-2 3v2c0 2-1 3-3 3",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+  check: "M5 12.5l4.5 4.5L19 7.5",
+  cross: "M6 6l12 12M18 6L6 18",
+};
+export const uiIcon = (name) => `<svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${UI_ICON[name]}"/></svg>`;
+
 // render a comma-list of source keys as ordered .tagx pills (browse + item page)
 export function sourceTags(csv) {
   if (!csv) return "";
@@ -490,16 +505,6 @@ export function pct(v) {
   if (v >= 1) return `${v.toFixed(1)}%`;
   if (v >= 0.01) return `${v.toFixed(2)}%`;
   return v > 0 ? "<0.01%" : "0%"; // tiny world-drop chances: avoid a misleading "0.00%"
-}
-
-// Stack-size badge for a loot drop that yields more than one of an item (e.g. a gem
-// that drops 1-2, cloth that drops 2). Empty when max <= 1 (the common single case),
-// so it only clutters rows where the quantity is actually noteworthy.
-export function dropQty(min, max) {
-  const hi = max || 0;
-  if (hi <= 1) return "";
-  const lo = min && min > 0 ? min : 1;
-  return ` <span class="drop-qty" title="Drops ${lo === hi ? hi : `${lo}-${hi}`} at a time">×${lo === hi ? hi : `${lo}-${hi}`}</span>`;
 }
 
 // ---- Recipe difficulty (orange / yellow / green / grey skill-up thresholds) ----

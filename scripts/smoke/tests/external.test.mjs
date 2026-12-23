@@ -2,6 +2,7 @@
 // See src/external.js: which sites cover which entity kinds, and why a Turtle-custom
 // entity is greyed on Wowhead rather than linked into a 404.
 import { page, nav, T, smoke } from "../harness.mjs";
+import { readTab } from "./_shared.mjs";
 
 async function openMenu(url) {
   await nav(url);
@@ -75,6 +76,22 @@ async function testExternalClose() {
   return hidden === true && expanded === "false";
 }
 
+// The menu hangs off a button in the middle of the item page's bar; on the narrowest phone
+// it must still be on the screen, and must not make the page scroll sideways.
+async function testExternalPhone(id) {
+  await page.setViewport({ width: 320, height: 700 });
+  await nav(`?item=${id}`, { full: true });
+  await page.waitForSelector(".xt-wrap .xt-btn", { timeout: T });
+  await page.click(".xt-wrap .xt-btn");
+  await page.waitForSelector(".xt-menu:not([hidden])", { timeout: T });
+  const r = await page.evaluate(() => {
+    const m = document.querySelector(".xt-menu").getBoundingClientRect();
+    return { left: Math.round(m.left), right: Math.round(m.right), page: document.documentElement.scrollWidth };
+  });
+  console.log(`external phone ${id}: ${JSON.stringify(r)}`);
+  return r.left >= 0 && r.right <= 320 && r.page <= 320;
+}
+
 // The in-game chat link. The clipboard is permission-gated in headless Chrome, so the
 // macro is asserted from data-macro -- which is the same string the button copies.
 // Payload shape is 1.12's four-field item link, NOT the 14-field retail one Wowhead
@@ -102,15 +119,25 @@ async function testNoChatMacro(url) {
 // (within a name the ids are stat permutations, not tiers).
 async function testSuffixChat(id, suffix) {
   await nav(`?item=${id}`);
-  await page.waitForSelector(".item-suffixes .suf-chat", { timeout: T });
-  const rows = await page.$$eval(".item-suffixes li", (lis) => lis.map((li) => ({
-    name: li.querySelector(".suf-name").textContent.trim(),
+  await readTab("Random suffixes");
+  const rows = await page.$$eval(".tabpane:not(.hidden) tbody tr", (lis) => lis.map((li) => ({
+    name: li.querySelector(".suf-name")?.textContent.trim() || "",
     ench: Number(li.querySelector(".suf-chat")?.dataset.ench || 0),
     suf: li.querySelector(".suf-chat")?.dataset.suf,
   })));
   const bear = rows.find((r) => r.name === suffix);
-  const ok = rows.length > 1 && rows.every((r) => r.ench > 0) && !!bear && bear.suf === suffix;
-  console.log(`suffix chat ${id}: rows=${rows.length} "${suffix}"=${JSON.stringify(bear)} ok=${ok}`);
+  // The button must still build the macro after a sort has replaced the rows. Clipboard
+  // writes need a focused page and a permission, so read what it was handed instead.
+  await page.evaluate(() => {
+    window.__copied = null;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t) => { window.__copied = t; } } });
+    [...document.querySelectorAll(".tabpane:not(.hidden) thead th")].find((h) => h.textContent.trim().startsWith("Suffix")).click();
+  });
+  await page.click(`.tabpane:not(.hidden) .suf-chat[data-suf="${suffix}"]`);
+  const macro = await page.evaluate(() => window.__copied) || "";
+  const ok = rows.length > 1 && rows.every((r) => r.ench > 0) && !!bear && bear.suf === suffix
+    && macro.includes(`item:${id}:0:${bear.ench}:0`) && macro.includes(`${suffix}]`);
+  console.log(`suffix chat ${id}: rows=${rows.length} "${suffix}"=${JSON.stringify(bear)} macro="${macro}" ok=${ok}`);
   return ok;
 }
 
@@ -118,6 +145,7 @@ smoke("external item 2770", () => testExternalItem(2770));
 smoke("external order turtle-first", () => testExternalOrder(2770));
 smoke("external custom 55057", () => testExternalCustom(55057));
 smoke("external zone 12", () => testExternalZone(12));
+smoke("external menu on a phone 858", () => testExternalPhone(858));
 smoke("external menu closes", () => testExternalClose());
 // The macro's pipes are the literal three characters T (see external.js: `|` cannot be
 // typed into a chat command). Built from a char code so no escaping layer can halve it.

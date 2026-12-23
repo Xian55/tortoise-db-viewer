@@ -2,7 +2,8 @@
 // Sorting happens in JS over the already-loaded rows (no re-query). Each table
 // owns its container and re-renders on header click / pager click / group change.
 //
-// columns: [{ label, cell:(row)=>html, value?:(row)=>primitive, num?:bool, cls?:string, group?:(row)=>html }]
+// columns: [{ label, cell:(row)=>html, value?:(row)=>primitive, num?:bool, cls?:string, group?:(row)=>html,
+//             hideEmpty?:bool, hideUniform?:bool, hideIf?:(rows)=>bool }]
 //   value() supplies the sort/group key; defaults to the cell's text. num => numeric.
 //   group() renders the group-header label when grouped by this column (defaults to
 //   the cell) -- use it when the cell shows a member (e.g. a recipe link) but the
@@ -31,10 +32,12 @@ function psWrite(v) { try { localStorage.setItem(PS_STORE, isFinite(v) ? String(
 // Drop columns flagged hideEmpty (no row renders a value) or hideUniform (every
 // row renders the same single value) -- e.g. a profession trainer's Profession
 // column (all rows the same), or a Level column that's empty for every row.
-// Detection uses the rendered cell text so "0"/"" both read as empty.
+// Detection uses the rendered cell text so "0"/"" both read as empty. hideIf(rows) is
+// for a column whose own rule is neither (Qty: every row drops exactly one).
 function hideCols(columns, rows) {
   if (!rows.length) return columns;
   return columns.filter((c) => {
+    if (c.hideIf && c.hideIf(rows)) return false;
     if (!c.hideEmpty && !c.hideUniform) return true;
     const vals = rows.map((r) => stripTags(c.cell(r))).filter((v) => v !== "");
     if (c.hideUniform) return new Set(vals).size > 1;

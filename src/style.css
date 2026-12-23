@@ -229,10 +229,36 @@ a.set-bonus-link:hover { text-decoration: underline; }
 .set-summary .best { color: #1eff00; }   /* highest contributor per stat row */
 .item-view { display: grid; grid-template-columns: 340px 1fr; gap: 26px; align-items: start; }
 @media (max-width: 760px) { .item-view { grid-template-columns: 1fr; } }
-.item-classline { margin-top: 8px; font-size: 14px; }
-.item-classline a { text-decoration: none; }
-.item-classline a:hover { text-decoration: underline; }
-.item-meta { margin-top: 10px; font-size: 12px; }
+/* the facts of an item or NPC: labelled rows, then one bar with every action */
+.fact-card { margin-top: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+.fact-card dl { margin: 0; font-variant-numeric: tabular-nums; }
+.fact { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 10px; padding: 7px 12px;
+  border-bottom: 1px solid var(--border); font-size: 13px; line-height: 21px; }
+.fact dt { color: var(--muted); font-size: 12px; }
+.fact dd { margin: 0; overflow-wrap: anywhere; }
+.fact dd.fact-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.fact dd.fact-tags .tagx { margin: 0; line-height: 18px; }
+.fact-copy { display: inline-flex; vertical-align: -4px; margin-left: 4px; padding: 3px; cursor: pointer;
+  color: var(--muted); background: none; border: 1px solid transparent; border-radius: 4px; }
+.fact-copy:hover { color: var(--gold); border-color: var(--gold); }
+.linkbtn { padding: 0; font: inherit; color: #4ea3ff; background: none; border: 0; cursor: pointer; }
+.linkbtn:hover { text-decoration: underline; }
+.fact-actions { display: flex; min-height: 34px; background: var(--panel2); border-radius: 0 0 7px 7px; }
+.fact-actions > * { flex: 1 1 auto; }
+.fact-actions > * + * { border-left: 1px solid var(--border); }
+.fact-actions .share-btn, .fact-actions .cmp-add { display: inline-flex; align-items: center; justify-content: center;
+  gap: 4px; height: 34px; margin: 0; padding: 0 4px; font-size: 12px; font-weight: 600; line-height: 16px; white-space: nowrap;
+  color: var(--text); background: none; border-width: 0; border-radius: 0; cursor: pointer; }
+.fact-actions > * + .share-btn { border-left-width: 1px; }
+.fact-actions .share-btn:hover { border-color: var(--border); color: var(--gold); }
+.fact-actions .cmp-add:hover { color: var(--gold); }
+.fact-actions .xt-wrap { display: flex; margin: 0; }
+.fact-actions .xt-btn { flex: 1; }
+.fact-actions .xt-menu { top: calc(100% + 4px); left: 50%; transform: translateX(-50%); }  /* mid-bar: centred, or it leaves a phone's screen */
+.fact-actions .btn-more { display: none; }              /* "Chat link" -> "Chat": five buttons share 340px */
+@media (max-width: 480px) {   /* side by side, five icon + label pairs are wider than a small phone */
+  .fact-actions .share-btn, .fact-actions .cmp-add { flex-direction: column; gap: 5px; height: 50px; }
+}
 
 /* tooltip */
 .tooltip {
@@ -353,17 +379,20 @@ tbody tr:hover { background: var(--panel2); }
 .yt-link:hover { text-decoration: underline; }
 /* "Share" button on detail pages -> copies the prerendered /<prefix>/<id> link
    that unfurls in Discord/Twitter (the ?param= URL can't). */
-.share-btn { display: inline-flex; align-items: center; gap: 4px; margin: 2px 0 8px;
+.share-btn { display: inline-flex; align-items: center; gap: 4px; margin: 2px 0 8px; line-height: 16px;
   padding: 3px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
   color: var(--text); background: var(--panel2); border: 1px solid var(--border);
   border-radius: 6px; }
 .share-btn:hover { border-color: var(--gold); color: var(--gold); }
-.share-btn.json-btn { margin-left: 6px; font-family: ui-monospace, monospace; text-decoration: none; }
+.ui-ico { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; }
+.share-btn.json-btn { margin-left: 6px; text-decoration: none; }
 .share-btn.json-btn:hover { text-decoration: none; }
 /* "Open in" -> the same entity on the other WoW databases (src/external.js). The wrap
    is the positioning context; the menu is absolute so opening it can't reflow the page
    under the cursor. A row the current dataset/entity can't reach (.xt-off) stays in the
    list, greyed, with the reason -- see the module header for why. */
+h1 + .share-btn, .xt-wrap + .xt-chat { margin-left: 6px; }
 .xt-wrap { position: relative; display: inline-block; margin-left: 6px; }
 .xt-menu { position: absolute; z-index: 20; top: calc(100% - 4px); left: 0; min-width: 210px;
   padding: 4px; background: var(--panel); border: 1px solid var(--border);
@@ -376,16 +405,13 @@ a.xt-item:hover { background: var(--panel2); color: var(--gold); text-decoration
 .xt-host { font-size: 11px; color: var(--muted); white-space: nowrap; }
 .xt-off { cursor: not-allowed; opacity: .5; }
 .xt-off .xt-host { font-style: italic; }
-/* per-suffix "copy an in-game chat link" button on the random-suffix list */
-.suf-chat { padding: 0 5px; font-size: 12px; line-height: 1.4; cursor: pointer;
+/* per-suffix "copy an in-game chat link" button in the Random suffixes tab */
+.suf-chat { display: inline-flex; padding: 3px 5px; cursor: pointer;
   color: var(--muted); background: none; border: 1px solid transparent; border-radius: 4px; }
-.suf-list li:hover .suf-chat { color: var(--text); border-color: var(--border); }
+tr:hover .suf-chat { color: var(--text); border-color: var(--border); }
 .suf-chat:hover { color: var(--gold); border-color: var(--gold); }
-/* "Compare" toggle on the item meta line + the floating cross-page compare tray */
-.cmp-add { margin-left: 10px; padding: 2px 9px; font-size: 12px; font-weight: 600; cursor: pointer;
-  color: var(--text); background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; }
-.cmp-add:hover { border-color: var(--gold); color: var(--gold); }
-.cmp-add.on { border-color: var(--gold); color: var(--gold); background: rgba(255, 209, 0, .1); }
+/* "Compare" toggle in the item action bar + the floating cross-page compare tray */
+.fact-actions .cmp-add.on { color: var(--gold); background: rgba(255, 209, 0, .1); border-bottom-left-radius: 7px; }
 .cmp-tray { position: fixed; right: 16px; bottom: 16px; z-index: 40; display: inline-flex; align-items: stretch;
   background: var(--panel); border: 1px solid var(--gold); border-radius: 8px; overflow: hidden;
   box-shadow: 0 6px 22px rgba(0, 0, 0, .5); }
@@ -586,12 +612,28 @@ h1 { font-size: 22px; }
 .results table td.selcol + td { width: 60%; }
 
 /* npc view */
-.npc-head { margin-bottom: 16px; display: flow-root; }  /* flow-root contains the floated .npc-model so it can't overlap the map below */
+.npc-head { margin-bottom: 16px; }
 .npc-head h1 { display: inline; margin: 0; }
 .npc-sub { margin-left: 8px; font-style: italic; }
 .npc-meta { margin-top: 8px; }
 .npc-boss { color: #ff8000; } .npc-rare { color: #a335ee; } .npc-elite { color: #ffd100; }
 .npc-meta .dim { opacity: .88; }
+/* the NPC page: name + facts, the map beside them, the tables below at full width (Sounds
+   and Abilities need it). With no map, the name and the facts stand side by side instead. */
+.npc-view { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 20px 26px; align-items: start; }
+.npc-view .npc-head { display: flex; align-items: center; gap: 14px; margin: 0; padding: 12px 14px;
+  background: var(--tooltip-bg); border: 1px solid var(--tooltip-border); border-radius: 8px; }
+.npc-view h1 { display: block; font-size: 20px; line-height: 1.25; overflow-wrap: anywhere; }
+.npc-view .npc-sub { margin: 4px 0 0; }
+.npc-place { align-self: stretch; display: flex; flex-direction: column; }
+.npc-place #zonemap { flex: 1 0 466px; height: auto; }   /* as tall as the card, never less than the parchment's shape */
+.npc-rel, .no-map .npc-side { grid-column: 1 / -1; min-width: 0; }
+.no-map .npc-side { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 26px; }
+.no-map .fact-card { margin-top: 0; }
+.npc-rel > .zone-empty { margin: 0 0 8px; }
+@media (max-width: 900px) {   /* earlier than the item page: a map needs the width more than a table does */
+  .npc-view, .no-map .npc-side { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+}
 /* NPC combat stats -- the "Stats" tab (npcStatsPane in main.js). The peer column
    reads a stat against the median of same-level, same-rank creatures: warm = hits
    harder / is tougher than typical, green = softer. Semantic, not the gold accent. */
@@ -665,12 +707,11 @@ td.npc-stat-v .stat-pill, td.npc-stat-v .pill-more > summary {
 @media (max-width: 720px) { .zs { min-width: 96px; padding: 6px 9px; } .zs b { font-size: 16px; } }
 .model-link { cursor: help; border-bottom: 1px dotted var(--muted); }
 .model-card { text-align: center; }
-/* NPC-page model thumbnail: floats right of the header so it doesn't push the map */
-.npc-model { float: right; margin: 0 0 8px 16px; display: block; line-height: 0;
+/* NPC-page model thumbnail, beside the name */
+.npc-model { flex: none; display: block; line-height: 0;
   border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: rgba(0,0,0,.15); }
-.npc-model img { display: block; width: 132px; height: 132px; object-fit: contain; }
+.npc-model img { display: block; width: 116px; height: 116px; object-fit: contain; }
 .npc-model:hover { border-color: var(--muted); }
-@media (max-width: 640px) { .npc-model img { width: 96px; height: 96px; } }
 .model-card .model-id { margin: 0 0 6px; }
 .model-card .model-thumb { display: block; max-width: 256px; min-width: 120px;
   min-height: 80px; background: rgba(0, 0, 0, .25); border-radius: 6px; }
@@ -873,8 +914,6 @@ a.ilink.zone { color: #8fd18f; }
 .q-rew-lbl { display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
 
 /* item source tags (browse column + item-detail header). subtle accents per source. */
-.item-sources { margin-top: 8px; }
-.item-sources .tagx:first-child { margin-left: 0; }
 td.src-col .tagx { margin: 1px 4px 1px 0; }
 .tagx.src-drop { border-color: #b9603e; color: #e89070; }
 .tagx.src-skin, .tagx.src-pick { border-color: #8a6d3b; color: #d3b066; }
@@ -1309,13 +1348,7 @@ a.ext { color: var(--gold); }
 .gt-btn { background: var(--panel); border: 1px solid var(--border); color: var(--text);
   cursor: pointer; border-radius: 4px; padding: 0 4px; font-size: 11px; line-height: 16px; }
 .gt-btn:hover { background: var(--panel2); }
-.item-suffixes { margin-top: 16px; max-width: 480px; }
-.item-suffixes h2 { margin-bottom: 4px; }
-.suf-list { list-style: none; padding: 0; margin: 6px 0 0; }
-.suf-list li { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--border); }
 .suf-name { color: #74c98a; font-weight: 600; white-space: nowrap; }
-.suf-stats { flex: 1; }
-.suf-chance { flex: none; font-variant-numeric: tabular-nums; }
 /* slot item-search popover (opened by the ✎ on a tile) */
 .slot-pop { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 4px;
   width: 260px; max-width: 78vw; z-index: 40; background: var(--panel); border: 1px solid var(--border);
@@ -1396,8 +1429,6 @@ a.ext { color: var(--gold); }
 /* combined "1H + off-hand" upgrade row (replaces an equipped two-hander) */
 .up-plus { color: var(--muted); font-weight: 700; margin: 0 2px; }
 .up-src-off { padding-left: 6px; margin-left: 4px; border-left: 1px solid var(--border, #3a3a3a); }
-/* stack-size badge on loot rows that drop more than one (e.g. gems ×1-2, cloth ×2) */
-.drop-qty { font-size: 11px; font-weight: 600; color: var(--muted); white-space: nowrap; }
 .up-change .up-diff { display: flex; flex-wrap: wrap; gap: 3px 5px; }
 .up-src { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .up-src .tagx { margin-left: 0; }
