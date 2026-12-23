@@ -1383,6 +1383,14 @@ changes, then `bun scripts/publish-assets.mjs` to push the new tiles.
   widget `public/embed/tw-power.js`. Content-hashed like the OG stubs (HASH_ONLY=1);
   run AFTER `vite build` (it writes into `dist`, which vite wipes). deploy.yml
   regenerates + merges it (cache-gated). `public/embed/demo.html` is a demo/test page.
+- `scripts/sync-json.mjs` — uploads the `tt/` and `api/` trees to R2, only the files whose
+  MD5 differs from R2's ETag (LIST split by first digit, 64-way PUT). `manifest.json` goes
+  last, so a matching one means a complete tree and the next deploy costs one request; an
+  interrupted run, or one past `--budget`, is continued by the next. It replaced
+  `aws s3 sync --size-only`, which skipped same-length changes INCLUDING the manifest: the
+  hash gate never matched and the public API served July's data in December. Tested against
+  a fake S3 in `scripts/lib/sync-json.test.mjs` (`bun run test:unit`). It deletes what the
+  build dropped, so it refuses any prefix but those two.
 - `scripts/build-api.mjs` — the **public JSON API** (Wowhead-style): one rich file per
   entity at `dist/api/<i|n|q|s>/<id>.json` — the same data the detail page shows
   (structured fields + stats + capped source lists + a rendered `tooltipHtml`), served
@@ -1391,7 +1399,9 @@ changes, then `bun scripts/publish-assets.mjs` to push the new tiles.
   `spellTooltip` — both pure/Node-safe) so it can't drift from the page; tooltip links
   are absolutized to the site. Source arrays capped to 25 (best-first) to bound size.
   Content-hashed (`HASH_ONLY=1`) + `api/manifest.json` like the tt JSON; deploy.yml
-  builds it cache-gated and R2-syncs it hash-gated (R2-only, never in `dist`). Env:
+  builds it cache-gated and uploads it with `sync-json.mjs` (R2-only, never in `dist`).
+  **Nothing that changes on every build may go in an entity file** -- `dataVersion` did, and
+  made all ~74k files differ when ~2k had; it lives in `manifest.json`. Env:
   `OUT_DIR`, `DB_PATH`, `API_ONLY` (i,n,q,s), `API_LIMIT`, `API_VERSION` (bump on schema
   change). Serving needs a one-time Cloudflare setup: add `api.tortoiseclothing.org`
   as an R2 custom domain on the `tortoise-db-viewer` bucket, set bucket CORS to `*`,

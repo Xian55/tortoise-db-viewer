@@ -24,7 +24,7 @@ import { QUALITY, ITEM_CLASS, WEAPON_SUBCLASS, ARMOR_SUBCLASS, INV_TYPE, BONDING
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const OUT = resolve(ROOT, process.env.OUT_DIR || "dist");
 const DB = process.env.DB_PATH || join(ROOT, "public", "data", "tortoise.sqlite");
-const API_VERSION = "3"; // bump when the JSON shape changes (shifts the CI hash-gate)
+const API_VERSION = "4"; // bump when the JSON shape changes (shifts the CI hash-gate)
 const HASH_ONLY = process.env.HASH_ONLY === "1";
 const ONLY = new Set((process.env.API_ONLY || "").split(",").map((s) => s.trim()).filter(Boolean));
 const LIMIT = Number(process.env.API_LIMIT) || 0;
@@ -34,10 +34,17 @@ const LIMIT = Number(process.env.API_LIMIT) || 0;
 const SITE = "https://xian55.github.io/tortoise-db-viewer/";
 const absLinks = (html) => html.replace(/href="\?/g, `href="${SITE}?`);
 const link = (type, id) => `${SITE}?${type}=${id}`;
+// Goes in manifest.json, NOT in each entity: stamped per file it made all ~74k files differ
+// on every DB change, when ~2k really had (measured across two builds), so the upload could
+// not send only what changed.
 let dataVersion = "";
 try { dataVersion = JSON.parse(readFileSync(join(ROOT, "public", "data", "version.json"), "utf8")).version || ""; } catch { /* absent */ }
 
 const db = await openDatabase(DB);
+// One read transaction around the whole run. Outside one, SQLite takes and drops the file
+// lock (and re-checks the change counter) on EVERY statement, and this script runs several
+// hundred thousand tiny ones: that was ~45% of its time. Same output hash either way.
+db.exec("BEGIN");
 
 // ---- label helpers ----
 const qual = (q) => ({ id: q || 0, name: (QUALITY[q] || QUALITY[1]).name, color: (QUALITY[q] || QUALITY[1]).color });
@@ -115,7 +122,7 @@ function itemJson(id) {
   };
 
   return {
-    id: it.entry, type: "item", dataVersion,
+    id: it.entry, type: "item",
     name: it.name,
     quality: qual(it.quality),
     icon: it.icon || "",
@@ -158,7 +165,7 @@ function npcJson(id) {
   const c = nq.npc.get(id);
   if (!c) return null;
   return {
-    id: c.entry, type: "npc", dataVersion,
+    id: c.entry, type: "npc",
     name: c.name, subname: c.subname || null,
     level: lvlRange(c), rank: CREATURE_RANK[c.rank] || null, creatureType: CREATURE_TYPE[c.type] || null,
     faction: c.faction || 0, health: { min: c.health_min || 0, max: c.health_max || 0 },
@@ -209,7 +216,7 @@ function questJson(id) {
   if (!q) return null;
   const sp = q.rewspell ? qq.spell.get(q.rewspell) : null;
   return {
-    id: q.entry, type: "quest", dataVersion,
+    id: q.entry, type: "quest",
     title: q.title, level: q.level || 0, minLevel: q.minlevel || 0,
     questType: QUEST_TYPE[q.type] || null, zone: questZoneLabel(q.zone, q.zone_name) || null,
     objectives: q.objectives || "", details: q.details || "", requestText: q.requesttext || "", offerText: q.offertext || "", endText: q.endtext || "",
@@ -236,7 +243,7 @@ function spellJson(id) {
   if (!sp) return null;
   const src = sq.source.get(id);
   return {
-    id: sp.entry, type: "spell", dataVersion,
+    id: sp.entry, type: "spell",
     name: sp.name, icon: sp.icon || "", rank: sp.rank || null, description: sp.description || "", skill: sp.skill || 0,
     produces: sq.produces.all(id).map((r) => ({ item: { id: r.item, name: r.item_name, quality: r.quality || 0 }, skill: r.skill || 0 })),
     reagents: sq.reagents.all(id).map((r) => ({ item: { id: r.item, name: r.item_name, quality: r.quality || 0 }, count: r.count || 1 })),
@@ -287,6 +294,6 @@ db.close();
 const digest = hash.digest("hex").slice(0, 16);
 if (HASH_ONLY) { process.stdout.write(digest + "\n"); }
 else {
-  writeFileSync(join(OUT, "api", "manifest.json"), JSON.stringify({ count: total, hash: digest, version: API_VERSION }) + "\n");
+  writeFileSync(join(OUT, "api", "manifest.json"), JSON.stringify({ count: total, hash: digest, version: API_VERSION, dataVersion }) + "\n");
   console.log(`API JSON: ${total} files -> ${OUT}/api (content hash ${digest})`);
 }
