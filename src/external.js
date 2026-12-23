@@ -93,7 +93,7 @@ export function externalMenuHtml(kind, id, custom = false) {
          <span class="xt-name">${esc(l.label)}</span><span class="xt-host">${esc(l.reason)}</span></span>`).join("");
   return `<div class="xt-wrap">
     <button type="button" class="share-btn xt-btn" aria-haspopup="true" aria-expanded="false"
-      title="Open this ${esc(kind)} on another WoW database">${uiIcon("open")}Open in<span class="btn-more"> ▾</span></button>
+      title="Open this ${esc(kind)} on another WoW database">${uiIcon("open")}Open in</button>
     <div class="xt-menu" role="menu" hidden>${rows}</div>
   </div>`;
 }
@@ -174,7 +174,7 @@ export async function copyFeedback(btn, text, done = "Copied", failed = "Failed"
 // in the smoke suite.
 export function chatButtonHtml(macro) {
   return `<button type="button" class="share-btn xt-chat" data-macro="${esc(macro)}"
-    title="Copy a /script macro that prints this as a clickable in-game chat link">${uiIcon("chat")}Chat<span class="btn-more"> link</span></button>`;
+    title="Copy a /script macro that prints this as a clickable in-game chat link">${uiIcon("chat")}Chat</button>`;
 }
 export function wireChatButton(btn) {
   btn.addEventListener("click", () => copyFeedback(btn, btn.dataset.macro));

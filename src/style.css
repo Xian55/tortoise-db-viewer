@@ -210,9 +210,7 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 
 /* item view layout */
 /* item set panel (set bonuses) */
-.item-set { margin-bottom: 16px; padding: 12px 16px; }
-.item-set .set-name { font-weight: 600; font-size: 15px; margin-bottom: 4px; }
-.item-set .set-class { font-size: 13px; margin-bottom: 8px; }
+.item-set { padding: 12px 14px; }
 .tt-set-class { font-size: 11px; padding-bottom: 2px; }
 .set-members { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-bottom: 8px; }
 .set-member { white-space: nowrap; }
@@ -229,7 +227,7 @@ a.set-bonus-link:hover { text-decoration: underline; }
 .set-summary .best { color: #1eff00; }   /* highest contributor per stat row */
 .item-view { display: grid; grid-template-columns: 340px 1fr; gap: 26px; align-items: start; }
 @media (max-width: 760px) { .item-view { grid-template-columns: 1fr; } }
-/* the facts of an item or NPC: labelled rows, then one bar with every action */
+/* the facts of an entity: labelled rows, then one bar with every action */
 .fact-card { margin-top: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
 .fact-card dl { margin: 0; font-variant-numeric: tabular-nums; }
 .fact { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 10px; padding: 7px 12px;
@@ -255,7 +253,6 @@ a.set-bonus-link:hover { text-decoration: underline; }
 .fact-actions .xt-wrap { display: flex; margin: 0; }
 .fact-actions .xt-btn { flex: 1; }
 .fact-actions .xt-menu { top: calc(100% + 4px); left: 50%; transform: translateX(-50%); }  /* mid-bar: centred, or it leaves a phone's screen */
-.fact-actions .btn-more { display: none; }              /* "Chat link" -> "Chat": five buttons share 340px */
 @media (max-width: 480px) {   /* side by side, five icon + label pairs are wider than a small phone */
   .fact-actions .share-btn, .fact-actions .cmp-add { flex-direction: column; gap: 5px; height: 50px; }
 }
@@ -392,7 +389,6 @@ tbody tr:hover { background: var(--panel2); }
    is the positioning context; the menu is absolute so opening it can't reflow the page
    under the cursor. A row the current dataset/entity can't reach (.xt-off) stays in the
    list, greyed, with the reason -- see the module header for why. */
-h1 + .share-btn, .xt-wrap + .xt-chat { margin-left: 6px; }
 .xt-wrap { position: relative; display: inline-block; margin-left: 6px; }
 .xt-menu { position: absolute; z-index: 20; top: calc(100% - 4px); left: 0; min-width: 210px;
   padding: 4px; background: var(--panel); border: 1px solid var(--border);
@@ -449,12 +445,6 @@ tr:hover .suf-chat { color: var(--text); border-color: var(--border); }
   cursor: default; }
 .sd-foot:hover { background: none; }
 
-/* An item set, with what it looks like worn beside it. The card keeps its natural width
-   and the model takes the rest; below the breakpoint the model goes underneath, where it
-   is still the first thing after the set's own tooltip. */
-.set-top { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
-.set-top-main { flex: 1 1 380px; min-width: 0; }
-.set-preview { flex: 1 1 420px; max-width: 560px; }
 /* The pickers FLANK the model rather than sitting under it -- shared by the item set's
    preview and an item's own 3D tab: the stage is the tallest
    thing on the page and a bar below it pushed the character off the top of the screen on
@@ -517,12 +507,6 @@ tr:hover .suf-chat { color: var(--text); border-color: var(--border); }
   .mv-appearance .steps { flex-wrap: wrap; justify-content: center; }
 }
 
-/* An item set, with what it looks like worn beside it. The card keeps its natural width
-   and the model takes the rest; below the breakpoint the model goes underneath, where it
-   is still the first thing after the set's own tooltip. */
-.set-top { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
-.set-top-main { flex: 1 1 380px; min-width: 0; }
-.set-preview { flex: 1 1 420px; max-width: 560px; }
 
 /* talent calculator */
 .talent-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 18px; margin-bottom: 6px; }
@@ -582,7 +566,7 @@ tr:hover .suf-chat { color: var(--text); border-color: var(--border); }
 /* custom-icon sprite from the atlas (render.js); span needs inline-block to size like the img */
 .icon-sprite { display: inline-block; background-repeat: no-repeat; background-color: #000; }
 
-/* icons index: a searchable grid of icon tiles + the icon detail header. Both the
+/* icons index: a searchable grid of icon tiles + the icon in an entity's name box. Both the
    atlas sprite span and the CDN <img> take .icon-grid-img / .icon-hero sizing (the
    sprite's % background-size scales to the element), so tiles are uniform. */
 .icon-search { width: 100%; max-width: 360px; padding: 7px 10px; margin: 8px 0; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; color: var(--text); }
@@ -594,8 +578,6 @@ img.icon-grid-img { object-fit: cover; background: #000; }
 .icon-pager { display: flex; gap: 8px; margin: 8px 0 20px; }
 .icon-pager button { padding: 6px 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 6px; color: var(--text); cursor: pointer; }
 .icon-pager button:disabled { opacity: .4; cursor: default; }
-.icon-head { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; }
-.icon-head h1 { margin: 0; word-break: break-all; }
 .icon-hero { width: 56px; height: 56px; display: inline-block; border-radius: 8px; border: 1px solid #000; background: #000; flex: none; }
 img.icon-hero { object-fit: cover; }
 
@@ -618,21 +600,31 @@ h1 { font-size: 22px; }
 .npc-meta { margin-top: 8px; }
 .npc-boss { color: #ff8000; } .npc-rare { color: #a335ee; } .npc-elite { color: #ffd100; }
 .npc-meta .dim { opacity: .88; }
-/* the NPC page: name + facts, the map beside them, the tables below at full width (Sounds
-   and Abilities need it). With no map, the name and the facts stand side by side instead. */
-.npc-view { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 20px 26px; align-items: start; }
-.npc-view .npc-head { display: flex; align-items: center; gap: 14px; margin: 0; padding: 12px 14px;
+/* every entity page (entity.js): name + facts, one thing beside them, the tables below at full
+   width (Sounds and Abilities need it). With nothing beside, name and facts share the row. */
+.ent-view { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 20px 26px; align-items: start; }
+.ent-side, .ent-below { min-width: 0; }
+.ent-view .npc-head { display: flex; align-items: center; gap: 14px; margin: 0; padding: 12px 14px;
   background: var(--tooltip-bg); border: 1px solid var(--tooltip-border); border-radius: 8px; }
-.npc-view h1 { display: block; font-size: 20px; line-height: 1.25; overflow-wrap: anywhere; }
-.npc-view .npc-sub { margin: 4px 0 0; }
-.npc-place { align-self: stretch; display: flex; flex-direction: column; }
-.npc-place #zonemap { flex: 1 0 466px; height: auto; }   /* as tall as the card, never less than the parchment's shape */
-.npc-rel, .no-map .npc-side { grid-column: 1 / -1; min-width: 0; }
-.no-map .npc-side { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 26px; }
-.no-map .fact-card { margin-top: 0; }
-.npc-rel > .zone-empty { margin: 0 0 8px; }
+.ent-view h1 { display: block; font-size: 20px; line-height: 1.25; overflow-wrap: anywhere; }
+.ent-view .npc-sub { margin: 4px 0 0; }
+.ent-view .npc-sub a { font-style: normal; }
+.ent-beside { align-self: stretch; min-width: 0; display: flex; flex-direction: column; }
+.ent-beside > .panel, .ent-beside > .pet-panel, .ent-beside > .rep-calc { margin: 0; }
+.ent-beside #zonemap { flex: 1 0 466px; height: auto; }   /* as tall as the card, never less than the parchment's shape */
+.ent-side > .panel, .ent-side > .trivia { margin: 12px 0 0; }
+.ent-below, .ent-view.stacked > * { grid-column: 1 / -1; }
+.stacked .ent-side { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 20px 26px; align-items: start; }
+.stacked .ent-side > * { margin-top: 0; }
+.stacked .ent-side > .panel, .stacked .ent-side > .trivia { grid-column: 1 / -1; }
+/* a map at full page width: the parchment's shape, but never taller than the window */
+.ent-view.stacked #zonemap, .guide-body.stacked #zonemap { flex: none; height: auto; aspect-ratio: 3 / 2; max-height: calc(100vh - 90px); }
+.guide-body.stacked { grid-template-columns: minmax(0, 1fr); }
+.guide-body.stacked .guide-map { position: static; order: -1; }
+.ent-below > .zone-empty { margin: 0 0 12px; }
 @media (max-width: 900px) {   /* earlier than the item page: a map needs the width more than a table does */
-  .npc-view, .no-map .npc-side { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .ent-view, .stacked .ent-side { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .ent-beside #zonemap { flex: none; aspect-ratio: 3 / 2; min-height: 330px; }   /* the parchment's shape, with room for the layer panel */
 }
 /* NPC combat stats -- the "Stats" tab (npcStatsPane in main.js). The peer column
    reads a stat against the median of same-level, same-rank creatures: warm = hits
@@ -695,16 +687,6 @@ td.npc-stat-v .stat-pill, td.npc-stat-v .pill-more > summary {
 .peer-chip.lo { color: #e8705f; background: rgba(232, 112, 95, .13); }
 .peer-note { margin: 8px 0 0; font-size: 11.5px; line-height: 1.45; }
 
-/* Zone profile strip (zoneStatsCard): the zone at a glance, above its map. Wraps to
-   as many rows as the width allows; each cell is a number over its label. */
-.zone-stats { margin: 10px 0 14px; }
-.zs-grid { display: flex; flex-wrap: wrap; gap: 8px; }
-.zs { flex: 1 1 auto; min-width: 116px; padding: 8px 12px; border: 1px solid var(--border);
-  border-radius: 7px; background: var(--panel); }
-.zs b { display: block; font-size: 19px; font-variant-numeric: tabular-nums; line-height: 1.2; }
-.zs span { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); }
-.zs-rank { margin: 7px 0 0; font-size: 12.5px; }
-@media (max-width: 720px) { .zs { min-width: 96px; padding: 6px 9px; } .zs b { font-size: 16px; } }
 .model-link { cursor: help; border-bottom: 1px dotted var(--muted); }
 .model-card { text-align: center; }
 /* NPC-page model thumbnail, beside the name */
@@ -735,7 +717,7 @@ a.ilink.zone { color: #8fd18f; }
 
 /* zone map (Leaflet). z-index:0 contains Leaflet's internal high z-indexes so
    its controls stay under the sticky topbar + hovercard. */
-#zonemap { height: 72vh; min-height: 440px; position: relative; z-index: 0;
+#zonemap { height: 72vh; min-height: 440px; position: relative; z-index: 0; container-type: size;
   border: 1px solid var(--border); border-radius: 8px; background: #06060a; }
 /* native fullscreen: fill the screen, drop the framing so no gaps show */
 #zonemap:fullscreen { border: 0; border-radius: 0; }
@@ -750,8 +732,9 @@ a.ilink.zone { color: #8fd18f; }
   cursor: grab; touch-action: none; }
 .mv-host:active { cursor: grabbing; }
 .mv-host canvas { display: block; width: 100%; height: 100%; }
-#zonemap .wm-fs a { display: flex; align-items: center; justify-content: center; }
-.zone-page .npc-head { margin-bottom: 12px; }
+#zonemap .wm-size a { display: flex; align-items: center; justify-content: center; }
+#zonemap:fullscreen .wm-size .wm-wide { display: none; }
+@media (max-width: 900px) { #zonemap .wm-size .wm-wide { display: none; } }   /* one column: it is as wide as it gets */
 /* Dark theme for Leaflet controls. leaflet.css ships in the lazy zonemap chunk
    and loads AFTER this file, so scope under #zonemap -- the id beats leaflet's
    class-only rules regardless of cascade order. */
@@ -787,7 +770,7 @@ a.ilink.zone { color: #8fd18f; }
   border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
   box-shadow: 0 2px 10px rgba(0, 0, 0, .45); width: 232px; font-size: 12px; }
 #zonemap .wm-panel.wm-collapsed { width: auto; }
-#zonemap .wm-panel-full { display: flex; flex-direction: column; max-height: 78vh; }
+#zonemap .wm-panel-full { display: flex; flex-direction: column; max-height: min(78vh, 100cqh - 24px); }
 #zonemap .wm-panel.wm-collapsed .wm-panel-full { display: none; }
 /* reopen button: the themed layers glyph, shown only while collapsed */
 #zonemap .wm-panel-show { display: none; width: 34px; height: 34px; padding: 0;
@@ -837,7 +820,6 @@ a.ilink.zone { color: #8fd18f; }
 /* coloured legend dot for a marker-layer row (giver/turn-in/kill/collect) */
 #zonemap .wm-legdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%;
   vertical-align: -1px; margin-right: 6px; border: 1px solid rgba(0, 0, 0, .45); }
-#zonemap:fullscreen .wm-panel-full { max-height: 90vh; }
 /* quest-page embedded map */
 .quest-map { padding: 12px; }
 .quest-map-h { margin: 0 0 10px; font-size: 15px; }
@@ -899,8 +881,8 @@ a.ilink.zone { color: #8fd18f; }
   border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 13px; }
 .floor-switch button:hover { color: var(--text); }
 .floor-switch button.active { color: var(--text); border-color: var(--gold); }
-.quest-desc { padding: 12px 16px; margin-bottom: 16px; line-height: 1.5; }
-.quest-desc h3 { margin: 14px 0 4px; font-size: 13px; text-transform: uppercase;
+.quest-desc, .sound-main { padding: 12px 16px; line-height: 1.5; }
+.quest-desc h3, .sound-main h3 { margin: 14px 0 4px; font-size: 13px; text-transform: uppercase;
   letter-spacing: .03em; color: var(--muted); }
 .quest-desc h3:first-child { margin-top: 0; }
 .quest-desc p { margin: 0; }
@@ -1207,11 +1189,10 @@ details.sec .sec-body { padding: 2px 13px 13px; }
 
 /* ---- spell detail page ---- */
 .spell-card { max-width: 360px; }
-.spell-page > .spell-card { margin: 12px 0 0; }      /* card is the page header */
-.spell-sub { margin: 6px 0 16px; }                    /* meta line under the card */
+.ent-side .spell-card { max-width: none; }            /* card is the page header */
 .spell-card .tt-spell { color: var(--gold); }         /* spell descriptions are gold in-game (not item-green) */
 .spell-details h3 { margin: 0 0 8px; }
-.spell-details { margin-top: 4px; }
+.spell-details { padding: 12px 16px; }
 .pet-learn { padding: 12px 16px; }
 .pet-learn h3 { margin: 0 0 8px; font-size: 14px; }
 .pet-learn .pet-note { margin: 0 0 10px; max-width: 70ch; }
@@ -1539,7 +1520,7 @@ a.ext { color: var(--gold); }
 .pp-tr-more > summary:hover { color: var(--gold); }
 
 /* ---- Hunter Pets (?pets, ?petfamily=) ---- */
-.pet-index > h1, .pet-family h1 { margin-bottom: 6px; }
+.pet-index > h1 { margin-bottom: 6px; }
 .pet-h { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
   margin: 26px 0 10px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
 .pet-fam-cards { margin-bottom: 8px; }
@@ -1563,9 +1544,6 @@ a.ext { color: var(--gold); }
   background: var(--panel2); border: 1px solid var(--border); text-decoration: none; }
 a.pet-diet-pill:hover { border-color: var(--gold); color: var(--gold); }
 /* detail page */
-.pet-fam-header { display: flex; align-items: center; gap: 16px; margin-bottom: 18px; }
-.pet-fam-hero-icon { width: 56px; height: 56px; border-radius: 8px; flex: none; border: 1px solid var(--border); }
-.pet-fam-sub { font-size: 14px; margin: 2px 0 6px; }
 .pet-fam-grid { display: grid; grid-template-columns: minmax(220px, 1fr) 2fr; gap: 16px; margin-bottom: 16px; }
 @media (max-width: 720px) { .pet-fam-grid { grid-template-columns: 1fr; } }
 .pet-panel { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; }
@@ -1602,7 +1580,6 @@ a.pet-diet-pill:hover { border-color: var(--gold); color: var(--gold); }
 .pet-rank:hover small { color: var(--gold); }
 td .pet-rank { margin: 1px 0; }
 /* ability page (?petability=) + inline ability blocks on ?pets */
-.pet-learnedby { margin: 4px 0 18px; line-height: 1.7; }
 .pet-rank-secs { display: flex; flex-direction: column; gap: 12px; }
 .pet-rank-sec { border: 1px solid var(--border); border-radius: 8px; background: var(--panel); padding: 10px 14px; }
 .pet-rank-sec h4 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
@@ -1726,10 +1703,9 @@ td .pet-rank { margin: 1px 0; }
 .snd-file { font-size: 11px; max-width: 34ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
 /* Sound detail: paths are the one place a raw client path belongs, so give them room
    and a monospace face instead of squeezing them into a table cell. */
-.sound-files, .sound-lines { list-style: none; padding: 0; margin: 6px 0 18px; }
+.sound-files, .sound-lines { list-style: none; padding: 0; margin: 0; }
 .sound-files li, .sound-lines li { padding: 3px 0; }
 .snd-path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--muted); word-break: break-all; }
-.sound-player { margin: 10px 0 6px; }
 
 /* Dressing room (?dressing): the mannequin plus its appearance pickers. */
 .dressing h1 { margin-bottom: 4px; }

@@ -77,6 +77,14 @@ public/icons/custom-atlas.{webp,json} the shippable atlas (render.js draws sprit
   Category toggles are tiny `L.Layer`s flipping `sprite.visible`; hover tooltip +
   click-nav use a throttled nearest-visible-sprite hit-test (no per-marker DOM).
   The previous overlay is `destroy()`ed on re-init to free its WebGL context.
+  - **Every map has a full screen button, and a full width one where it shares its row**
+    (`addSizeButtons`: entity pages, guides). Full width adds `stacked` to the page; the choice
+    is remembered (`tw-map-wide`) and `entityPage()` draws the next page that way at once. A
+    guide forgets it, since its map follows the steps down the page.
+  - The pane hears of a new size from ONE `ResizeObserver` (hence `trackResize: false`), which
+    must ignore size 0: a map whose page was left would write its state into the next url.
+    `refit()` keeps the place in view and the whole parchment as the furthest zoom out. It
+    lifts `maxBounds` while it works, or Leaflet's own pan lands the map off centre.
 - **Search is unified + FTS-backed.** `?search=` renders a tabbed page across
   items/NPCs/quests/dungeons/zones/subzones; the top-bar input also shows a live flat
   top-5 dropdown (`src/search.js`, `runSearch()` + `initSearchDropdown()`). Items,
@@ -244,17 +252,17 @@ both (ratio bar + the outlier headline).
   "(53.9 damage per second)". "Base stats" = the five 1.12 primaries only —
   deliberately not a score (that's the browse stat-weight ranking's job).
 
-- **Zones** — the profile strip above the map (`zoneStatsCard`): spawn/NPC/quest/
+- **Zones** — rows of the zone's fact card (`zoneProfile`): spawn/NPC/quest/
   gather counts, the p10–p90 **level spread** (spawn-weighted, so it reads as "what
   you meet here"; min–max would let one stray level-60 rare make a starting zone say
   "1–60"), elite share, rares/world bosses — plus the continent rank ("13th busiest ·
   3rd by quest count of 30 Kalimdor zones"), which a page that loads only its own zone
   can't know. Derived into `zone_stats` (`Q_ZONE_STATS`, one PK lookup). Ranks are per
   `mapid` over zones that have spawns. Only the **high** side gets a headline (a small
-  zone being small is not trivia), and a zone with no spawns of its own gets no card:
+  zone being small is not trivia), and a zone with no spawns of its own gets none of it:
   a city's NPCs are attributed to its parent zone (Ironforge → Dun Morogh) and an
   instance-entrance WorldMap area holds only quests, so both would otherwise be ranked
-  against real zones on a quest count alone. Instance pages skip the strip entirely.
+  against real zones on a quest count alone. Instance pages skip those rows.
 
 Medians, never means, on both sides: a few outliers (a raid boss's `dmg_multiplier`,
 one absurd test weapon) drag a mean far off the thing players compare against.
@@ -1540,11 +1548,13 @@ changes, then `bun scripts/publish-assets.mjs` to push the new tiles.
   `questLink`/`factionLink`, `iconImg`, `moneyHtml`, helpers. Factions are linked
   wherever named (quest reward rep, item tooltip reputation requirement).
 - `src/hovercard.js` — item + quest tooltip on hover.
+- `src/entity.js` — `entityPage()` / `factCard()`: the one layout of every entity page. See
+  "Conventions".
 - `src/context.js` — comparative context ("is this number big?"): the ratio-to-median
   bar cell (`ratioCell`, `positive: true` flips the colour for more-is-better stats),
   `pctBeaten`, and `outlierLine` — the one-line "More melee DPS than 98% of level 54
   mobs" headline, which only fires on a top/bottom-decile stat ≥15% off the median.
-  Shared by the NPC Stats tab, the item page's peer card and the zone profile strip.
+  Shared by the NPC Stats tab, the item page's peer card and the zone page.
   See "Peer baselines".
 - `src/external.js` — the detail page's **"Open in ▾"** menu (the same entity on another
   WoW database) and the **in-game chat-link macro**. Two rules do the real work, and both
@@ -1599,10 +1609,17 @@ changes, then `bun scripts/publish-assets.mjs` to push the new tiles.
 - **How many drop at once is always `main.js` `qtyCol`**: a sortable Qty column right before
   Chance, a number on every row, gone only where the whole table is ones (`hideIf`).
   Never a "×2" glued to the item name, which cannot be sorted.
-- **An item's or NPC's facts are one card** (`main.js` `factCard`): a labelled row per fact,
-  skipped when empty, never repeating the tooltip, then `.fact-actions`, the one bar holding
-  every action. A new fact is a row in `facts`; a new action goes in the bar; an id gets a
-  `copyBtn`. Icons on action buttons come from `render.js` `uiIcon`, not emoji.
+- **Every entity page is drawn by `entityPage()`** (`src/entity.js`): name box and fact card
+  left, ONE thing worth seeing beside them (map, quest text, model, ...), tables below at full
+  width. Never write a page its own header. The item page alone keeps its tables beside the card.
+  - The card is a labelled row per fact, in the order kind, level, id, the rest; empty rows are
+    skipped and a tooltip on the page is never repeated. An id gets a `copyBtn`, a fact that has
+    a tab a `tabLink`, a place the shared "Location" label.
+  - `.fact-actions` under it is the one bar holding every action, filled by `renderRoute()`. A
+    kind with no preview page (`PLAIN_SHARE`) shares its plain address. Icons on action buttons
+    come from `render.js` `uiIcon`, not emoji.
+  - `entity.test.mjs` checks each kind, at 320px too: a new kind or row goes in there.
+- **A plain `count` is `countCol()`** (quest items, reagents, kills): the `qtyCol` rule.
 - Item names render via `itemLink(entry, name, quality, icon)` so they get the
   quality color, lazy icon, and hover tooltip. Icons come from the DB join
   (`item_display_info`), served from `render-us.worldofwarcraft.com/icons/56/` —

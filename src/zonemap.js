@@ -12,6 +12,7 @@ import "leaflet-pixi-overlay";
 import { GAMEOBJECT_TYPE } from "./constants.js";
 import { iconMarker, getIconAtlas } from "./render.js";
 import { ASSETS_BASE } from "./config.js";
+import { WIDE_MAP } from "./entity.js";
 
 // [key, label] per NPC role; the marker/legend icon comes from CAT_ICON (below).
 const NPC_CATS = [
@@ -96,20 +97,22 @@ let currentMap = null, currentOverlay = null;
 
 // Right-click marker menu (wowhead-style): copy a spawn's in-game map coordinate or
 // a TomTom /way command -- for the clicked marker, or every spawn of that NPC/node.
-// One body-level element, refilled + repositioned per open (it must escape the map's
-// clipped overflow). No "In-Game Map Pin": the /way map-pin API doesn't exist in 1.12.
+// One element, refilled + repositioned per open, on the body: it must escape the map's
+// clipped overflow. In full screen it has to be inside the map, or it is not drawn at all. No "In-Game Map Pin": the /way map-pin API doesn't exist in 1.12.
 let ctxEl = null;
 function ctxMenuEl() {
   // Re-attach rather than trust the cache: anything that clears body-level nodes leaves
   // us holding a detached element, and every later menu would silently fill a node that
   // isn't in the document. The listeners below are bound to the element, so re-appending
   // the same node keeps them working -- don't rebuild it.
-  if (ctxEl && !ctxEl.isConnected) document.body.appendChild(ctxEl);
+  const home = document.fullscreenElement || document.body;
+  if (ctxEl && ctxEl.parentNode !== home) home.appendChild(ctxEl);
   if (ctxEl) return ctxEl;
   ctxEl = document.createElement("div");
+  L.DomEvent.disableClickPropagation(ctxEl);
   ctxEl.className = "map-ctx";
   ctxEl.style.display = "none";
-  document.body.appendChild(ctxEl);
+  home.appendChild(ctxEl);
   const hide = () => { ctxEl.style.display = "none"; };
   // Dismiss on an outside left-click (a right-click fires `contextmenu`, not
   // `click`, so the opening gesture can't immediately self-close the menu), Escape,
@@ -403,8 +406,10 @@ export function initZoneMap(el, zone, spawns, objects, navigate, opts = {}) {
 
   const W = zone.img_w, H = zone.img_h;
   const map = L.map(el, {
-    crs: L.CRS.Simple, maxZoom: 3, preferCanvas: true,
-    attributionControl: false, zoomControl: true,
+    // Fractional zoom below native size, or a pane narrower than the art (~1000px) can only
+    // ever show a part of it.
+    crs: L.CRS.Simple, minZoom: -3, maxZoom: 3, zoomSnap: 0, preferCanvas: true,
+    attributionControl: false, zoomControl: true, trackResize: false,
   });
   currentMap = map;
   const bounds = [[0, 0], [H, W]];
@@ -415,8 +420,8 @@ export function initZoneMap(el, zone, spawns, objects, navigate, opts = {}) {
   map.fitBounds(bounds);
   // don't let the zone shrink into a sea of grey: floor zoom at the whole-zone
   // fit, and keep panning within the image.
-  const fitZoom = map.getBoundsZoom(bounds);
-  map.setMinZoom(fitZoom);
+  map.setMinZoom(map.getBoundsZoom(bounds));
+  addSizeButtons(map, el, () => { refit(map, bounds); redraw(); });
   map.setMaxBounds(L.latLngBounds(bounds).pad(0.2));
 
   const dx = zone.loctop - zone.locbottom, dy = zone.locleft - zone.locright;
@@ -804,7 +809,7 @@ export function initZoneMap(el, zone, spawns, objects, navigate, opts = {}) {
       syncOpen();
       const b = subFocus != null && subSpriteBounds(subFocus);
       map.fitBounds(b && b.isValid() ? b.pad(0.4) : bounds,
-        b && b.isValid() ? { maxZoom: Math.min(map.getMaxZoom(), fitZoom + 2), padding: [30, 30] } : undefined);
+        b && b.isValid() ? { maxZoom: Math.min(map.getMaxZoom(), map.getMinZoom() + 2), padding: [30, 30] } : undefined);
       if (onSubzone) onSubzone(subFocus);
     });
   }
@@ -817,10 +822,10 @@ export function initZoneMap(el, zone, spawns, objects, navigate, opts = {}) {
     // A tight spawn/node cluster would otherwise slam to maxZoom (object pages open
     // zoomed way in, forcing a manual zoom-out). Keep zone context: pad wide and cap
     // the fit a couple levels above the whole-zone fit, for both NPC and node focus.
-    const cap = { maxZoom: Math.min(map.getMaxZoom(), fitZoom + 2), padding: [30, 30] };
+    const cap = { maxZoom: Math.min(map.getMaxZoom(), map.getMinZoom() + 2), padding: [30, 30] };
     map.fitBounds(fitTo.pad(focus && focus.npc ? 0.6 : 0.4), cap);
   }
-  setTimeout(() => { map.invalidateSize(); redraw(); }, 0);
+  setTimeout(redraw, 0);
 
   // ---- hover tooltip + click for the Pixi dots (no per-marker DOM) ----
   const tip = L.DomUtil.create("div", "pixi-tip", el);
@@ -962,12 +967,16 @@ export function initFlightMap(el, continent, nodes, routes, navigate) {
   if (currentMap) { currentMap.remove(); currentMap = null; }
 
   const W = continent.w, H = continent.h;
-  const map = L.map(el, { crs: L.CRS.Simple, maxZoom: 4, preferCanvas: true, attributionControl: false, zoomControl: true });
+  const map = L.map(el, {
+    crs: L.CRS.Simple, minZoom: -3, maxZoom: 4, zoomSnap: 0, preferCanvas: true,
+    attributionControl: false, zoomControl: true, trackResize: false,
+  });
   currentMap = map;
   const bounds = [[0, 0], [H, W]];
   L.imageOverlay(continent.imgUrl, bounds, { pane: "tilePane", errorOverlayUrl: continent.imgFallback }).addTo(map);
   map.fitBounds(bounds);
   map.setMinZoom(map.getBoundsZoom(bounds));
+  addSizeButtons(map, el, () => refit(map, bounds));
   map.setMaxBounds(L.latLngBounds(bounds).pad(0.2));
 
   const dx = continent.loctop - continent.locbottom, dy = continent.locleft - continent.locright;
@@ -986,7 +995,6 @@ export function initFlightMap(el, continent, nodes, routes, navigate) {
       .on("click", () => navigate(`?search=${encodeURIComponent(n.name.split(",")[0])}`))
       .addTo(map);
   }
-  setTimeout(() => map.invalidateSize(), 0);
   return map;
 }
 
@@ -995,9 +1003,67 @@ export function initFlightMap(el, continent, nodes, routes, navigate) {
 const BLANK_TILE =
   "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 
-// fullscreen-toggle glyphs (corner brackets): out = enter, in = exit
-const FS_ENTER = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
-const FS_EXIT = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
+const glyph = (d) => `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+const FULL_ON = glyph("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"), FULL_OFF = glyph("M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5");
+const WIDE_ON = glyph("M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4"), WIDE_OFF = glyph("M2 12h7M22 12h-7M6 8l4 4-4 4M18 8l-4 4 4 4");
+
+// Two buttons under + / -: the map at full page width, where it shares the row with something
+// (an entity's facts, a guide's steps), and full screen. `resized` runs whenever the pane has a
+// new size, whatever caused it: these buttons, Esc, the window, a phone being turned.
+function addSizeButtons(map, el, resized) {
+  const bar = L.DomUtil.create("div", "leaflet-bar wm-size");
+  L.DomEvent.disableClickPropagation(bar);
+  const button = (cls, act) => {
+    const a = L.DomUtil.create("a", cls, bar);
+    a.href = "#"; a.setAttribute("role", "button");
+    L.DomEvent.on(a, "click", (e) => { L.DomEvent.preventDefault(e); act(a); });
+    return (on, [icon, title]) => { a.innerHTML = icon; a.title = title; a.setAttribute("aria-label", title); a.setAttribute("aria-pressed", String(on)); };
+  };
+
+  const page = el.closest(".ent-view, .guide-body");
+  if (page) {
+    const paint = (on) => show(on, on ? [WIDE_OFF, "Back to normal width"] : [WIDE_ON, "Full width"]);
+    const show = button("wm-wide", (a) => {
+      const y = a.getBoundingClientRect().top;
+      const on = page.classList.toggle("stacked");
+      // A guide's map follows the steps down the page, so there it is a choice for now only.
+      if (page.matches(".ent-view")) { try { localStorage.setItem(WIDE_MAP, on ? "1" : "0"); } catch { /* private mode */ } }
+      paint(on);
+      window.scrollBy({ top: a.getBoundingClientRect().top - y, behavior: "instant" });   // the button stays under the pointer
+    });
+    paint(page.classList.contains("stacked"));
+  }
+
+  let onFull = null;
+  if (el.requestFullscreen) {
+    const show = button("wm-full", () => (document.fullscreenElement ? document.exitFullscreen() : el.requestFullscreen()));
+    onFull = () => { const on = document.fullscreenElement === el; show(on, on ? [FULL_OFF, "Exit full screen"] : [FULL_ON, "Full screen"]); };
+    onFull();
+    document.addEventListener("fullscreenchange", onFull);
+  }
+  if (bar.children.length) map.addControl(Object.assign(L.control({ position: "topleft" }), { onAdd: () => bar }));
+
+  const watch = new ResizeObserver(() => {
+    if (!el.clientWidth) return;   // the page was left: reacting would write this map's state into the next url
+    const had = map.getSize();
+    if (had.x !== el.clientWidth || had.y !== el.clientHeight) resized();
+  });
+  watch.observe(el);
+  map.on("unload", () => { watch.disconnect(); if (onFull) document.removeEventListener("fullscreenchange", onFull); });
+}
+
+// A parchment in a pane of a new size: the same place stays in the middle, drawn larger or
+// smaller by as much as the whole parchment is, and the whole parchment stays the way out.
+function refit(map, bounds) {
+  const center = map.getCenter(), closer = map.getZoom() - map.getMinZoom(), limits = map.options.maxBounds;
+  map.setMaxBounds(null);   // or Leaflet starts a pan of its own halfway through
+  map.invalidateSize({ pan: false });
+  map.setMinZoom(-3);   // getBoundsZoom never answers below it
+  const fit = map.getBoundsZoom(bounds);
+  map.setView(center, fit + closer, { animate: false });
+  map.setMinZoom(fit);
+  map.setMaxBounds(limits);
+}
 
 // Seamless continent minimap (?worldmap=mapid): one Leaflet CRS.Simple slippy map
 // over the client's stitched minimap tile PYRAMID (z/x/y webp on R2, built by
@@ -1254,37 +1320,7 @@ export function initWorldMap(el, conf, spawns, objects, navigate, opts = {}) {
   map.addControl(buildLayerPanel(map, { groups, header }));
   L.control.zoom({ position: "topleft" }).addTo(map);
 
-  // ---- fullscreen toggle (top-left) -> the map fills the screen, reclaiming the
-  // unused page margins. Uses the browser Fullscreen API on the #zonemap element;
-  // invalidateSize+redraw on every change so Leaflet/Pixi refit (incl. Esc-exit). ----
-  if (el.requestFullscreen) {
-    let fsBtn = null;
-    const FsCtl = L.Control.extend({
-      options: { position: "topleft" },
-      onAdd() {
-        const div = L.DomUtil.create("div", "leaflet-bar wm-fs");
-        fsBtn = L.DomUtil.create("a", "", div);
-        fsBtn.href = "#"; fsBtn.title = "Fullscreen"; fsBtn.setAttribute("role", "button");
-        fsBtn.innerHTML = FS_ENTER;
-        L.DomEvent.disableClickPropagation(div);
-        L.DomEvent.on(fsBtn, "click", (e) => {
-          L.DomEvent.preventDefault(e);
-          if (document.fullscreenElement) document.exitFullscreen();
-          else el.requestFullscreen();
-        });
-        return div;
-      },
-    });
-    map.addControl(new FsCtl());
-    const onFsChange = () => {
-      const on = document.fullscreenElement === el;
-      if (fsBtn) { fsBtn.innerHTML = on ? FS_EXIT : FS_ENTER; fsBtn.title = on ? "Exit fullscreen" : "Fullscreen"; }
-      map.invalidateSize();
-      redraw();
-    };
-    document.addEventListener("fullscreenchange", onFsChange);
-    map.on("unload", () => document.removeEventListener("fullscreenchange", onFsChange));
-  }
+  addSizeButtons(map, el, () => { map.invalidateSize(); redraw(); });
 
   // restore the saved view (else fit the continent / the focused zone) + npc filter
   if (initial.c && initial.z != null) map.setView(initial.c, initial.z);

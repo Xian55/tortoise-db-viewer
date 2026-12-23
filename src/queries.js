@@ -140,7 +140,7 @@ export const Q_BROWSE_ITEMSETS = `
     (SELECT MIN(i.allowable_class) FROM items i WHERE i.set_id = s.id AND i.hidden = 0 AND i.allowable_class > 0) AS clsmask
   FROM item_sets s WHERE s.name <> '' ORDER BY s.name`;
 export const Q_ITEMSET_MEMBERS = `
-  SELECT i.entry, i.name, i.quality, i.allowable_class AS ac, di.icon
+  SELECT i.entry, i.name, i.quality, i.allowable_class AS ac, i.item_level, i.required_level, di.icon
   FROM items i LEFT JOIN item_display_info di ON di.ID = i.display_id
   WHERE i.set_id = ?1 AND i.hidden = 0 ORDER BY i.required_level, i.name`;
 // Dressing room: find a set by name, and take its wearable pieces in one go. Only sets

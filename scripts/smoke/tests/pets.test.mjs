@@ -24,7 +24,7 @@ async function testPetFamily(id, name, minNpcs) {
   await nav(`?petfamily=${id}`);
   await page.waitForSelector(".pet-family h1", { timeout: T });
   const title = await page.$eval(".pet-family h1", (e) => e.textContent.trim());
-  const diet = await page.$$eval(".pet-fam-header .pet-diet-pill", (e) => e.length);
+  const diet = await page.$$eval(".fact-card .pet-diet-pill", (e) => e.length);
   const active = await page.$$eval(".pet-abil-group .pet-abil-rows .pet-abil-row", (e) => e.length);
   const hasSpellLink = (await page.$(".pet-abil-rows a.ilink[href*='petability=']")) !== null;
   const hasRankChip = (await page.$(".pet-abil-ranks a.pet-rank[href*='spell=']")) !== null;
@@ -58,7 +58,7 @@ async function testPetLearnSpell(spellId, minNpcs) {
   await page.waitForSelector(".pet-learn #pet-learn-table tbody tr", { timeout: T });
   const npcs = await page.$$eval(".pet-learn #pet-learn-table tbody tr", (e) => e.length);
   const hasNpcLink = (await page.$(".pet-learn #pet-learn-table a.ilink.npc")) !== null;
-  const petTag = (await page.$(".spell-sub a[href*='petability=']")) !== null;
+  const petTag = (await page.$(".fact-card a[href*='petability=']")) !== null;
   console.log(`pet-learn spell ${spellId}: note="${note.slice(0, 70)}" npcs=${npcs} npcLink=${hasNpcLink} petTag=${petTag}`);
   return npcs >= minNpcs && hasNpcLink && petTag;
 }
@@ -84,8 +84,8 @@ async function testPetAbility(key, name, minRanks) {
 // ---- diet pill links to the item browse filtered by food type ----
 async function testDietLink() {
   await nav(`?petfamily=2`); // Cat: Meat, Fish
-  await page.waitForSelector(".pet-fam-header a.pet-diet-pill[href*='food=']", { timeout: T });
-  const href = await page.$eval(".pet-fam-header a.pet-diet-pill[href*='food=']", (e) => e.getAttribute("href"));
+  await page.waitForSelector(".fact-card a.pet-diet-pill[href*='food=']", { timeout: T });
+  const href = await page.$eval(".fact-card a.pet-diet-pill[href*='food=']", (e) => e.getAttribute("href"));
   await nav(`?browse=items&food=1`); // Meat foods
   await page.waitForSelector("#app table tbody tr", { timeout: T });
   const rows = await page.$$eval("#app table tbody tr", (e) => e.length);

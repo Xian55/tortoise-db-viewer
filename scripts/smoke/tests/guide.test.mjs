@@ -78,6 +78,24 @@ async function testChainFactionSwitch() {
   return before !== after;
 }
 
+// A guide's map sits in a narrow column that follows the steps. Full width puts it above
+// them, for this visit only: the next guide has its map back beside the steps.
+async function testGuideMapWide(id) {
+  const sizes = () => page.evaluate(() => ["#zonemap", ".guide-body"].map((q) => Math.round(document.querySelector(q).getBoundingClientRect().width)));
+  await nav(`?guide=${id}`);
+  await page.waitForSelector("#zonemap .wm-wide", { timeout: T });
+  const [before, body] = await sizes();
+  await page.click("#zonemap .wm-wide");
+  const [wide] = await sizes();
+  await nav("?zone=12");
+  await page.waitForSelector("#zonemap .wm-wide", { timeout: T });
+  await nav(`?guide=${id}`);
+  await page.waitForSelector(".guide-body #zonemap .wm-wide", { timeout: T });
+  const [again] = await sizes();
+  console.log(`guide-map-wide ${id}: ${before} -> ${wide} of ${body}, next visit ${again}`);
+  return before < 420 && wide > body - 60 && again === before;
+}
+
 smoke("leveling index", () => testLevelingIndex());
 smoke("leveling guide high-elf", () => testLevelingGuide("high-elf", 20));
 smoke("leveling guide goblin", () => testLevelingGuide("goblin", 20));
@@ -113,3 +131,4 @@ smoke("chain guide karazhan", () => testChainGuide("karazhan", 10, 2));
 smoke("chain guide karazhan notes", () => testChainNotes("karazhan", 10));
 smoke("chain guide emerald-sanctum", () => testChainGuide("emerald-sanctum", 6, 0));
 smoke("chain guide naxxramas oneOf", () => testChainOneOf("naxxramas", 3));
+smoke("guide map full width goblin", () => testGuideMapWide("goblin"));

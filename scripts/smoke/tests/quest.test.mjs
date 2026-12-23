@@ -80,9 +80,9 @@ async function testQuestNpcLocation(id) {
 // the parent zone linked. Quest 783 -> Eastern Kingdoms > Elwynn Forest > Northshire Valley.
 async function testQuestZoneChain(id) {
   await nav(`?quest=${id}`);
-  await page.waitForSelector(".quest-page .npc-head", { timeout: T });
-  const meta = await page.$eval(".quest-page .npc-head", (e) => e.textContent.replace(/\s+/g, " ").trim());
-  const zoneHrefs = await page.$$eval(".quest-page .npc-head a.ilink.zone", (a) => a.map((x) => x.getAttribute("href")));
+  await page.waitForSelector(".quest-page .fact-card", { timeout: T });
+  const meta = await page.$eval(".quest-page .fact-card", (e) => e.textContent.replace(/\s+/g, " ").trim());
+  const zoneHrefs = await page.$$eval(".quest-page .fact-card a.ilink.zone", (a) => a.map((x) => x.getAttribute("href")));
   // The LEAF is a sub-area with no parchment of its own, so it links to ?subzone=,
   // not ?zone= -- it used to render as dead text.
   const ok = meta.includes("Eastern Kingdoms") && meta.includes("Elwynn Forest") && meta.includes("Northshire Valley")
