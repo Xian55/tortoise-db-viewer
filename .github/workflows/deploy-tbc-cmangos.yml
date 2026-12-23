@@ -58,6 +58,13 @@ jobs:
         with:
           bun-version: latest
 
+      # `bun install` went from 2s to 40-80s on the runners around 2026-11-09 with nothing
+      # changed here. It is ~0s when node_modules is already in place, so keep it there.
+      - uses: actions/cache@v6
+        with:
+          path: node_modules
+          key: nm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'package.json') }}
+
       - run: bun install
 
       - name: Build SQLite database (tbc/cmangos)
