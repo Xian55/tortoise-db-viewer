@@ -361,9 +361,16 @@ never name an interior: the same rock is four different places.
   on the mountain above a cave out of the cave. `spawn_points` stays 2D; z is read from
   the dump row at assignment time and thrown away.
 - **Only the model-wide `WMOAreaTable` row (`WMOGroupID = -1`) is followed.** A zero area
-  there means "keep the terrain area", which is what most buildings do. Per-group
-  overrides are skipped — there is exactly 1 on the Turtle client, and honouring it would
-  mean applying one room's area to the whole model.
+  there means "keep the terrain area", which is what most buildings do. Per-group rows
+  that disagree with it are skipped (121 on the Turtle client, many of them leftovers).
+- **Two maps of an instance that overlap get real floors, not room boxes** (Black Morass:
+  caves and swamp; Ahn'Qiraj: temple grounds and hive). The cave's hull is one group 900
+  yards wide, so its box put the whole swamp, Medivh included, on the cave map. For these
+  the extractor reads the group files and writes the walkable floors as 8-yard boxes; it
+  finds such instances by itself. An OUTDOOR group follows its own row there: Skeram stands
+  on the roof of the hive's model, which is still the temple grounds.
+- On the zone page (`main.js` `floorCol`) maps with the same name are numbered, and the
+  Location column says which map a boss, NPC or object is on and opens it.
 - **Two guards, both of which cost real spawns when missing.** A WMO box that claims the
   *parent* of what the terrain says is dropped: Stormwind's model reaches over the Valley
   of Heroes and "Stormwind City" is not an improvement on "Valley of Heroes" (~1.8k spawns

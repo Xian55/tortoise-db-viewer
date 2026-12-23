@@ -40,6 +40,12 @@ most buildings do. Per-GROUP overrides are deliberately NOT followed: the group'
 own bounds live in the group files, and applying a group's area to the whole
 model's AABB would drag a whole city block into one inn.
 
+Where an instance has two parchments that OVERLAP (Black Morass: the caves and the
+swamp above them; Ahn'Qiraj: the temple grounds and the hive below), room boxes are not
+good enough: the cave's hull is one group 900 yards wide, so its box holds the whole
+swamp. There `g` holds the walkable FLOORS instead, read from the group files: a point
+is inside when a floor of the model is right under it. See floor_boxes().
+
 REQUIREMENTS  StormLib.dll (x64) ; the game client.
 ENV           TW_CLIENT (default F:/Game/Turtle WoW) ; STORMLIB
               CLIENT_PROFILE=tbc + WMO_AREAS_OUT for the TBC 2.4.3 client
@@ -200,6 +206,83 @@ def place_box(lo, hi, pos, ry):
     return [min(xs), max(xs), min(ys), max(ys), min(zs), max(zs)]
 
 
+CELL = 8          # yards; floors are kept per cell of this size
+BELOW, ABOVE = 2, 8   # a creature may stand a little inside its floor, or hover over it
+
+
+def overlap_maps(storm):
+    """Instance maps with two world maps whose rectangles overlap, so x/y alone cannot say
+    which one a spawn belongs to."""
+    rows, _ = dbc_rows(storm.read("DBFilesClient\\Map.dbc"))
+    instances = {r[0] for r in rows if r[F["map_type"]] in (1, 2)}
+    data = storm.read("DBFilesClient\\WorldMapArea.dbc")
+    rec, fields, recsize = struct.unpack_from("<III", data, 4)
+    boxes = {}
+    for k in range(rec):
+        o = 20 + k * recsize
+        mid, area = struct.unpack_from("<2i", data, o + 4)
+        if mid in instances and area:
+            boxes.setdefault(mid, []).append(struct.unpack_from("<4f", data, o + 16))  # left, right, top, bottom
+    return {m for m, b in boxes.items() if any(
+        p[1] < q[0] and q[1] < p[0] and p[3] < q[2] and q[3] < p[2]
+        for i, p in enumerate(b) for q in b[i + 1:])}
+
+
+def floor_boxes(storm, path, k, pos, ry):
+    """Group k of a WMO -> (outdoor, WMOGroupID, boxes over its walkable floors)."""
+    d = storm.read(f"{path[:-4]}_{k:03d}.wmo")
+    if not d:
+        return False, None, []
+    off, end = next((o, o + sz) for tag, o, sz in iff(d) if tag == b"MOGP")
+    flags, gid = struct.unpack_from("<I", d, off + 8)[0], struct.unpack_from("<i", d, off + 0x38)[0]
+    part = {tag: (off + 0x44 + o, sz) for tag, o, sz in iff(d[off + 0x44:end])}
+    if not all(t in part for t in (b"MOVT", b"MOVI", b"MOPY")):
+        return bool(flags & 8), gid, []
+    vt = struct.unpack_from("<%df" % (part[b"MOVT"][1] // 4), d, part[b"MOVT"][0])
+    vi = struct.unpack_from("<%dH" % (part[b"MOVI"][1] // 2), d, part[b"MOVI"][0])
+    # the placement, exactly as in place_box()
+    a = math.radians(ry)
+    ca, sa = math.cos(a), math.sin(a)
+    pts = [(MAPMID - (pos[2] + ca * vt[i] - sa * vt[i + 1]), MAPMID - (pos[0] + sa * vt[i] + ca * vt[i + 1]), pos[1] + vt[i + 2])
+           for i in range(0, len(vt), 3)]
+    cells = {}
+    for t in range(len(vi) // 3):
+        f = d[part[b"MOPY"][0] + t * 2]
+        if not (f & 0x08 or (f & 0x24) == 0x20):      # what a character collides with
+            continue
+        p, q, r = (pts[vi[t * 3 + j]] for j in range(3))
+        u, v = [q[j] - p[j] for j in range(3)], [r[j] - p[j] for j in range(3)]
+        n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+        size = math.sqrt(sum(c * c for c in n))
+        if not size or n[2] / size < 0.5:              # steeper than 60 degrees, or a ceiling
+            continue
+        m = max(1, math.ceil(max(math.dist(p, q), math.dist(p, r), math.dist(q, r)) / (CELL / 2)))
+        for i in range(m + 1):
+            for j in range(m + 1 - i):
+                x, y, z = (p[c] + u[c] * i / m + v[c] * j / m for c in range(3))
+                cells.setdefault((math.floor(x / CELL), math.floor(y / CELL)), []).append(z)
+    # one box per floor of a cell, then joined along y while the height stays about the same
+    boxes, open_ = [], {}
+    for (cx, cy), zs in sorted(cells.items()):
+        zs.sort()
+        floors = [[zs[0], zs[0]]]
+        for z in zs[1:]:
+            if z - floors[-1][1] > ABOVE:
+                floors.append([z, z])
+            floors[-1][1] = z
+        still = {}
+        for lo, hi in floors:
+            prev = next((b for b in open_.get((cx, cy - 1), []) if max(b[5], hi) - min(b[4], lo) <= ABOVE), None)
+            if prev:
+                prev[3], prev[4], prev[5] = (cy + 1) * CELL, min(prev[4], lo), max(prev[5], hi)
+            else:
+                prev = [cx * CELL, (cx + 1) * CELL, cy * CELL, (cy + 1) * CELL, lo, hi]
+                boxes.append(prev)
+            still.setdefault((cx, cy), []).append(prev)
+        open_ = still
+    return bool(flags & 8), gid, [b[:4] + [math.floor(b[4] - BELOW), math.ceil(b[5] + ABOVE)] for b in boxes]
+
+
 def adt_placements(adt):
     """Yield (wmoPath, uniqueId, nameSet, worldAABB) for every MODF entry in an ADT."""
     mwmo = mwid = modf = None
@@ -242,6 +325,7 @@ def main():
         sys.exit(f"WMOAreaTable.dbc has {nf} fields -- clientprofile offsets are stale")
     # (rootId, nameSet) -> AreaTableID, from the ROOT row only (WMOGroupID = -1).
     root_area = {}
+    group_area = {}
     group_only = set()
     for r in wat:
         key = (r[F["wmo_root"]], r[F["wmo_nameset"]])
@@ -250,17 +334,20 @@ def main():
                 root_area[key] = r[F["wmo_area"]]
         elif r[F["wmo_area"]]:
             group_only.add(key)
+            group_area[key + (r[F["wmo_group"]],)] = r[F["wmo_area"]]
     group_only -= set(root_area)
     print(f"WMOAreaTable: {len(wat)} rows -> {len(root_area)} (wmo,nameSet) interiors with a "
           f"root area override ({len(group_only)} more override per-group only, skipped)")
 
     dirs = map_dirs(storm)
+    by_floor = overlap_maps(storm)
     idcache = {}
     out = {}
     for mid, mdir in sorted(dirs.items()):
         if not mdir:
             continue
-        seen = {}   # uniqueId -> (areaId, box, groups); a WMO spanning tiles repeats per tile
+        seen = {}   # (uniqueId, areaId) -> (areaId, box, groups); a WMO spanning tiles repeats per tile
+        done = set()
         tiles = 0
         for col in range(64):
             for row in range(64):
@@ -269,13 +356,25 @@ def main():
                     continue
                 tiles += 1
                 for path, uniq, nameSet, box, pos, ry in adt_placements(adt):
-                    if uniq in seen:
+                    if uniq in done:
                         continue
+                    done.add(uniq)
                     rid, groups = wmo_root(storm, path, idcache)
                     if rid is None:
                         continue
                     area = root_area.get((rid, nameSet))
                     if not area:
+                        continue
+                    if mid in by_floor:
+                        # An OUTDOOR group goes by its own row where it has one: the model of
+                        # Ahn'Qiraj is the hive, but its roof, where Skeram stands, is still the
+                        # temple grounds. Rows of indoor groups there are leftovers from before
+                        # Turtle split the raid into two maps, and say "grounds" for the hive too.
+                        for k in range(len(groups)):
+                            outdoor, gid, g = floor_boxes(storm, path, k, pos, ry)
+                            own = group_area.get((rid, nameSet, gid), area) if outdoor else area
+                            if g:
+                                seen.setdefault((uniq, own), (own, box, []))[2].extend(g)
                         continue
                     # Clip each group to the placement's own stored extents: it costs
                     # nothing and caps the error from the tilt angles place_box drops.
@@ -288,7 +387,7 @@ def main():
                         if b[0] < b[1] and b[2] < b[3] and b[4] < b[5]:
                             g.append([round(v, 1) for v in b])
                     if g:
-                        seen[uniq] = (area, box, g)
+                        seen[uniq, area] = (area, box, g)
         if not tiles:
             continue
         rows = [
