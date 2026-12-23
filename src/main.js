@@ -4019,6 +4019,23 @@ async function showZone(id, gatherItem = null) {
   const floorCount = (fl) => spawnsByFloor.get(fl.areaid) || 0;
   const activeFloor = allFloors.find((fl) => fl.areaid === z.areaid && floorCount(fl) > 0)
     || [...allFloors].sort((a, b) => floorCount(b) - floorCount(a))[0] || z;
+  // Both maps of the Black Morass are called "The Black Morass": number those.
+  const floorName = (fl) => {
+    const same = allFloors.filter((f) => f.name === fl.name);
+    return same.length > 1 ? `${fl.name} ${same.indexOf(fl) + 1}` : fl.name;
+  };
+  // Which of the maps an NPC or object is on. A click on it shows that map.
+  const floorsOf = (points, entry) => allFloors.filter((fl) => points.some((p) => p.entry === entry && p.zone === fl.areaid));
+  const floorCol = (points, key = "entry") => {
+    if (allFloors.length < 2) return [];
+    const by = new Map();
+    const on = (r) => by.get(r[key]) || by.set(r[key], floorsOf(points, r[key])).get(r[key]);
+    const names = (r) => on(r).map(floorName).join(", ");
+    return [{ label: "Location", cls: "muted", value: names, group: (r) => esc(names(r)),
+      cell: (r) => on(r).map((fl) => `<button type="button" class="linkbtn" data-floor="${fl.areaid}" title="Show this map">${esc(floorName(fl))}</button>`).join(", ") }];
+  };
+
+  const withFloor = (cols, points) => [...cols.slice(0, -1), ...floorCol(points), cols.at(-1)]; // before the checkbox
 
   const npcs = dedupeSpawns(spawns), objs = dedupeSpawns(objects);
 
@@ -4033,6 +4050,7 @@ async function showZone(id, gatherItem = null) {
   const bossCols = [
     { label: "Boss", cell: (r) => npcLink(r.boss, r.boss_name), value: (r) => r.boss_name },
     { label: "Item", cell: (r) => itemLink(r.entry, r.name, r.quality, r.icon), value: (r) => r.name },
+    ...floorCol(spawns, "boss"),
     qtyCol,
     { label: "Chance", num: true, cell: (r) => pct(r.chance), value: (r) => r.chance || 0 },
   ];
@@ -4045,11 +4063,11 @@ async function showZone(id, gatherItem = null) {
   ];
   const tabDefs = [
     ...(isInstance ? [{ id: "bosses", label: "Boss Loot", ...regTable(bossCols, bossLoot, { pageSize: 500, group: 0 }) }] : []),
-    { id: "npcs", label: "NPCs", ...regTable(zoneNpcCols(shownNpcs), npcs, { pageSize: 100 }) },
+    { id: "npcs", label: "NPCs", ...regTable(withFloor(zoneNpcCols(shownNpcs), spawns), npcs, { pageSize: 100 }) },
     ...(farmRows.length ? [{ id: "farm", label: "Farming", ...regTable(zoneFarmCols(z.areaid), farmRows, { pageSize: 100, sort: "Total value", dir: "d" }) }] : []),
     { id: "quests", label: "Quests", ...regTable(zoneQuestCols(), zoneQuests, { pageSize: 100 }) },
     { id: "items", label: "Items", ...regTable(zoneLootCols(), loot, { pageSize: 100 }) },
-    { id: "objects", label: "Objects", ...regTable(zoneObjCols(shownObjects, iconByEntry), objs, { pageSize: 100 }) },
+    { id: "objects", label: "Objects", ...regTable(withFloor(zoneObjCols(shownObjects, iconByEntry), objects), objs, { pageSize: 100 }) },
     // Appended LAST on purpose: the default (first) pane stays NPCs.
     ...(subRows.length ? [{ id: "subzones", label: "Subzones", ...regTable(subCols, subRows, { pageSize: 100, sort: "Spawns", dir: "d" }) }] : []),
     ...(zoneSounds.length ? [{ id: "sounds", label: "Music", ...regTable(zoneSoundCols(), zoneSounds) }] : []),
@@ -4069,7 +4087,7 @@ async function showZone(id, gatherItem = null) {
   // Floor switcher for multi-floor instances (one button per WorldMap floor).
   const floorSwitch = allFloors.length > 1
     ? `<div id="floorswitch" class="floor-switch">${allFloors.map((fl) =>
-        `<button data-floor="${fl.areaid}">${esc(fl.name)} <span class="dim">(${floorCount(fl)})</span></button>`).join("")}</div>`
+        `<button data-floor="${fl.areaid}">${esc(floorName(fl))} <span class="dim">(${floorCount(fl)})</span></button>`).join("")}</div>`
     : "";
 
   const profile = zoneProfile(isInstance ? null : zstats, z.mapid);
@@ -4122,19 +4140,31 @@ async function showZone(id, gatherItem = null) {
       });
       app.querySelectorAll("#floorswitch button").forEach((b) => b.classList.toggle("active", Number(b.dataset.floor) === fl.areaid));
     };
+    let shown = activeFloor;
+    const showFloor = (fl) => {
+      if (fl === shown) return;
+      shown = fl;
+      for (const [kind, set] of [["npc", shownNpcs], ["obj", shownObjects]]) for (const entry of [...set]) syncSel(kind, entry, false);
+      renderFloor(fl);
+    };
     renderFloor(activeFloor);
-    const fsw = document.getElementById("floorswitch");
-    if (fsw) fsw.addEventListener("click", (e) => {
+    app.querySelector(".zone-page").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-floor]"); if (!b) return;
-      const fl = allFloors.find((f) => f.areaid === Number(b.dataset.floor));
-      if (fl) { shownNpcs.clear(); shownObjects.clear(); renderFloor(fl); }
+      showFloor(allFloors.find((f) => f.areaid === Number(b.dataset.floor)));
+      if (!b.closest("#floorswitch")) el.scrollIntoView({ block: "center" });
     });
+    // Ticking something that is only on another map shows that map first.
+    const tick = (points, entry, on) => {
+      const at = floorsOf(points, entry);
+      if (on && at.length && !at.includes(shown)) showFloor(at[0]);
+    };
     // Objects tab checkboxes add/remove that object's spawns on the (current) map.
     const objPane = app.querySelector('[data-pane="objects"]');
     if (objPane) objPane.addEventListener("change", (e) => {
       const cb = e.target.closest("[data-mapobj]");
       if (!cb || !zmap) return;
       const entry = Number(cb.dataset.mapobj);
+      tick(objects, entry, cb.checked);
       zmap.toggleObject(entry, cb.checked, iconByEntry.get(entry)); // syncSel updates shownObjects + the box
     });
     // NPCs tab checkboxes do the same for a creature's spawns.
@@ -4142,6 +4172,7 @@ async function showZone(id, gatherItem = null) {
     if (npcPane) npcPane.addEventListener("change", (e) => {
       const cb = e.target.closest("[data-mapnpc]");
       if (!cb || !zmap) return;
+      tick(spawns, Number(cb.dataset.mapnpc), cb.checked);
       zmap.toggleNpc(Number(cb.dataset.mapnpc), cb.checked); // syncSel updates shownNpcs + the box
     });
   } catch (e) { el.innerHTML = errorBox(e); }

@@ -1418,7 +1418,7 @@ export const Q_ZONE_STATS = `SELECT * FROM zone_stats WHERE zone = ?1`;
 // ordered by how many spawns each holds -> the zone page's floor switcher.
 export const Q_MAP_FLOORS = `
   SELECT areaid, name, mapid, locleft, locright, loctop, locbottom, img_w, img_h, spawns
-  FROM zones WHERE mapid = ?1 AND img_w > 0 ORDER BY spawns DESC, areaid`;
+  FROM zones WHERE mapid = ?1 AND img_w > 0 ORDER BY dir, areaid`; // BlackMorass, BlackMorass2f
 // The primary (largest) WorldMap zone for an instance map id -> lets a dungeon/raid
 // page render the same Leaflet map + spawn markers as an open-world zone.
 export const Q_DUNGEON_ZONE = `

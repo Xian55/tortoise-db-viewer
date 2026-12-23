@@ -1,7 +1,7 @@
 // Zone pages + world map: parchment maps, category toggles, farming routes,
 // gather granularity, floor switchers, quests, flights, and the seamless world map.
 import { page, nav, T, smoke } from "../harness.mjs";
-import { testBrowse, waitMapStill, waitStable } from "./_shared.mjs";
+import { readTab, testBrowse, waitMapStill, waitStable } from "./_shared.mjs";
 
 // zone page: Leaflet renders the parchment image + per-category marker toggles.
 // (markers use a canvas renderer, so assert the image layer + layer control.)
@@ -177,6 +177,36 @@ async function testZoneFloors(areaid, minFloors) {
   const src2 = await page.$eval("#zonemap .leaflet-image-layer", (e) => e.getAttribute("src")).catch(() => "");
   console.log(`zone-floors ${areaid}: floors=${floors} active=${active} src1=${src1} src2=${src2} switched=${src1 !== src2}`);
   return floors >= minFloors && active === 1 && src1 !== src2;
+}
+
+// Where two maps of an instance overlap, each boss is on the one it is drawn on: the caves
+// and the swamp above them, the temple grounds and the hive below. Its Location names the
+// map and opens it, and so does ticking an NPC that is only on the other map.
+async function testZoneBossFloors(areaid, want) {
+  await nav(`?zone=${areaid}`);
+  await page.waitForSelector("#zonemap .leaflet-image-layer", { timeout: T });
+  await readTab("NPCs");
+  const got = await page.$$eval('[data-pane="npcs"] tbody tr', (trs) => Object.fromEntries(trs.map((tr) =>
+    [tr.querySelector("a")?.textContent.trim(), [...tr.querySelectorAll("button[data-floor]")].map((b) => b.dataset.floor).join()])));
+  const wrong = Object.entries(want).filter(([name, floor]) => got[name] !== String(floor)).map(([name]) => `${name}=${got[name]}`);
+  const names = await page.$$eval("#floorswitch button", (b) => b.map((x) => x.textContent.trim()));
+  const shown = () => page.$eval("#floorswitch button.active", (b) => Number(b.dataset.floor));
+  const other = Object.entries(want).find(([, floor]) => floor !== areaid);
+  const row = (what) => page.evaluate((name, sel) => {
+    [...document.querySelectorAll('[data-pane="npcs"] tbody tr')].find((tr) => tr.querySelector("a")?.textContent.trim() === name).querySelector(sel).click();
+  }, other[0], what);
+  const before = await shown();
+  await row("input[data-mapnpc]");
+  const ticked = await shown();
+  const sel = await page.waitForFunction((name) => [...document.querySelectorAll("#zonemap .wm-panel .wm-group")]
+    .find((g) => /Selected/.test(g.querySelector(".wm-group-title")?.textContent))?.textContent.includes(name), { timeout: T }, other[0]).then(() => 1, () => 0);
+  await page.click(`#floorswitch button[data-floor="${areaid}"]`);
+  const cleared = await page.$$eval("[data-mapnpc]:checked", (e) => e.length);
+  await row("button[data-floor]");
+  const clicked = await shown();
+  console.log(`boss floors ${areaid}: wrong=[${wrong}] names=${JSON.stringify(names)} before=${before} ticked=${ticked} sel=${sel} cleared=${cleared} clicked=${clicked}`);
+  return !wrong.length && new Set(names.map((n) => n.replace(/ \(.*/, ""))).size === names.length
+    && before === areaid && ticked === other[1] && sel === 1 && cleared === 0 && clicked === other[1];
 }
 
 // A zone lists the quests bound to it (directly or in a sub-zone) as a tab.
@@ -471,6 +501,8 @@ smoke("zone gather-granular 17", () => testZoneGatherGranular(17));
 smoke("zone selected-layer 12", () => testZoneSelectedLayer(12));
 smoke("zone quests 331", () => testZoneQuests(331, 20));
 smoke("zone floors 5204", () => testZoneFloors(5204, 2));
+smoke("boss floors 5204", () => testZoneBossFloors(5204, { Medivh: 2366, Antnormi: 2366, Mossheart: 2366, Rotmaw: 2366, Chronar: 5204, Epidamu: 5204, "Injured Bronze Defender": 5204 }));
+smoke("boss floors 5147", () => testZoneBossFloors(5147, { "The Prophet Skeram": 3428, "C'Thun": 5147, "Battleguard Sartura": 5147, "Princess Huhuran": 5147 }));
 smoke("empty-zone 5722 Thorn Gorge", () => testEmptyZone(5722, "Thorn Gorge"));
 smoke("flights", () => testFlights());
 smoke("worldmap", () => testWorldMap());
