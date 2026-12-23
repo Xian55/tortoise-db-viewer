@@ -105,8 +105,10 @@ const T_SPELL = ["entry", "name", "description", "auraDescription", "nameSubtext
   "school", "powerType", "manaCost", "manaCostPercentage", "castingTimeIndex", "rangeIndex", "durationIndex",
   "recoveryTime", "categoryRecoveryTime", "startRecoveryTime", "procChance", "dispel", "mechanic", "spellLevel",
   "attributes", "attributesEx", "attributesEx2", "attributesEx3", "attributesEx4",
+  "procCharges", "stackAmount", "maxAffectedTargets", "maxTargetLevel", ...seq(3, "dmgMultiplier"),
   ...seq(3, "effect", "effectBasePoints", "effectDieSides", "effectApplyAuraName", "effectMiscValue",
-    "effectItemType", "effectTriggerSpell", "effectRadiusIndex", "effectAmplitude"),
+    "effectItemType", "effectTriggerSpell", "effectRadiusIndex", "effectAmplitude",
+    "effectRealPointsPerLevel", "effectMultipleValue", "effectPointsPerComboPoint", "effectChainTarget"),
   ...seq(8, "reagent", "reagentCount")];
 
 const LOOT = ["entry", "item", "ChanceOrQuestChance", "groupid", "mincountOrRef", "maxcount"];
@@ -148,6 +150,12 @@ export const TARGET = {
   npc_trainer: ["entry", "spell", "spellcost", "reqskill", "reqskillvalue", "reqlevel"],
   npc_trainer_template: ["entry", "spell", "spellcost", "reqskill", "reqskillvalue", "reqlevel"],
   item_enchantment_template: ["entry", "ench", "chance"],
+  // What a new character is: who can play what, where they start, what they know and their
+  // stats per level (-> lib/races.mjs). The same tables and columns as Turtle.
+  playercreateinfo: ["race", "class", "map", "zone", "position_x", "position_y", "position_z", "orientation"],
+  playercreateinfo_spell: ["race", "class", "spell"],
+  player_levelstats: ["race", "class", "level", "str", "agi", "sta", "inte", "spi"],
+  player_classlevelstats: ["class", "level", "basehp", "basemana"],
   // NPC abilities. cmangos splits these differently from Turtle: the four template
   // spell slots moved to their own table, the shared spell list is row-per-spell
   // (Turtle's creature_spells is 8 slots wide), and `creature_ai_scripts` is the
@@ -228,7 +236,7 @@ const FORCE_EMPTY = new Set();
 // Turtle-only tables with no cmangos counterpart: left unstaged (build-db's source
 // branches key off `src.has(...)`), not warned about -- their absence is expected.
 // collection_mount is a Turtle feature table; build-db handles its absence.
-const NO_CMANGOS = new Set(["creature_spells", "creature_ai_events", "collection_mount"]);
+const NO_CMANGOS = new Set(["creature_spells", "creature_ai_events", "collection_mount", "player_factionchange_mounts"]);
 
 // Turtle columns cmangos genuinely doesn't have. The all-NULL guard below reports every
 // OTHER column that staged empty, so a missed rename can't hide again (`loot_id` vs
@@ -472,6 +480,10 @@ export function buildCmangosStaging(db, cmangosPath, STAGE_SPECS) {
     db.transaction(() => { for (const t of DBC.spell_text) { up.run(t.description ?? null, t.auraDescription ?? null, t.entry); n++; } })();
     stats.spellText = n;
   }
+
+  // cmangos flattened the troll racial's haste to a fixed 10%, and its server works the real
+  // value out itself. The client's roll is 10-30, which is what the tooltip prints.
+  db.exec(`UPDATE \`${PFX}spell_template\` SET effectDieSides1 = 21 WHERE entry = 26635 AND effectBasePoints1 = 9 AND effectDieSides1 = 1`);
 
   return {
     has: (table) => staged.has(table),

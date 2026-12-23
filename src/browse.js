@@ -3,14 +3,14 @@
 // shared sortable table (src/table.js), the same one used everywhere else.
 import { query, caps } from "./db.js";
 import { Q_CRAFTING, Q_FACTIONS, Q_ZONES, Q_BROWSE_SUBZONES, Q_BROWSE_SPELLS, Q_BROWSE_ITEMSETS, Q_BROWSE_OBJECTS, Q_PROFESSION_LEARN } from "./queries.js";
-import { itemLink, npcLink, questLink, factionLink, zoneLink, subzoneLink, spellLink, objectLink, sourceTags, moneyHtml, teamBadge, esc, craftBand, craftSkill, craftSkillCell } from "./render.js";
+import { itemLink, npcLink, questLink, factionLink, zoneLink, subzoneLink, spellLink, objectLink, sourceTags, moneyHtml, teamBadge, teamLabel, teamName, esc, craftBand, craftSkill, craftSkillCell } from "./render.js";
 import { createTable } from "./table.js";
 import { selbarHtml, updateSelbar, wireSelbar } from "./selbar.js";
 import { loadSets, resolveWeights } from "./weightsets.js";
 import {
   ITEM_CLASS, WEAPON_SUBCLASS, ARMOR_SUBCLASS, INV_TYPE, QUALITY,
   CREATURE_TYPE, CREATURE_RANK, GEAR_CRITERIA, GEAR_STAT_LABEL, ITEM_SOURCE,
-  BONDING, CLASS_MASK, classRestrictions, PROFESSION, PROFESSION_LABEL, RACE_ALLIANCE, RACE_HORDE,
+  BONDING, CLASS_MASK, classRestrictions, PROFESSION, PROFESSION_LABEL, RACE_ALLIANCE_ALL, RACE_HORDE_ALL, questTeam,
   QUEST_TYPE, CONTINENT, SPELL_SCHOOL, SPELL_CATEGORIES, GAMEOBJECT_TYPE, questZoneLabel,
   STAT_WEIGHT_PRESETS, STAT_WEIGHT_PRESET_MAP, GATHERING_SKILLS, SKILL_RANK_ORDER,
 } from "./constants.js";
@@ -59,13 +59,8 @@ const COL = {
 // (items.quest_faction). 0 none/neutral, 1 Alliance, 2 Horde -- so "real
 // availability" reads at a glance even on gear the item itself doesn't restrict.
 function factionSide(r) {
-  const race = r.allowable_race;
-  if (race !== -1 && (race & RACE_ALLIANCE) && !(race & RACE_HORDE)) return 1;
-  if (race !== -1 && (race & RACE_HORDE) && !(race & RACE_ALLIANCE)) return 2;
-  return r.quest_faction || 0;
+  return questTeam(r.allowable_race) || r.quest_faction || 0;
 }
-const factionTag = (s) => s === 1 ? '<span class="tagx fac-alliance">Alliance</span>'
-  : s === 2 ? '<span class="tagx fac-horde">Horde</span>' : "";
 // Turtle-custom badge for finder rows (items/NPCs). r.custom is the build-db flag.
 const twTag = (r) => r.custom ? ' <span class="tagx tw-tag" title="Added by Turtle WoW (not in vanilla 1.12)">TW</span>' : "";
 // armor subtype (Cloth/Leather/Mail/Plate) or weapon type (Sword/Axe/...) label.
@@ -81,7 +76,7 @@ const BIND_SHORT = { 1: "BoP", 2: "BoE", 3: "BoU", 4: "Quest" };
 const ALLCOL = {
   ...COL,
   id: { key: "id", label: "Id", num: true, cls: "muted", cell: (r) => r.entry, value: (r) => r.entry },
-  faction: { key: "faction", label: "Faction", cls: "muted", cell: (r) => factionTag(factionSide(r)), value: (r) => factionSide(r) },
+  faction: { key: "faction", label: "Faction", cls: "muted", cell: (r) => { const s = factionSide(r); return s ? teamBadge(s) : ""; }, value: (r) => teamLabel(factionSide(r)), group: (r) => teamName(factionSide(r)) },
   questlvl: { key: "questlvl", label: "Quest Lvl", num: true, cls: "muted", cell: (r) => r.quest_min_level || "", value: (r) => r.quest_min_level || 0 },
   sell: { key: "sell", label: "Sell", num: true, cls: "muted", cell: (r) => (r.sell_price ? moneyHtml(r.sell_price) : ""), value: (r) => r.sell_price || 0 },
   bind: { key: "bind", label: "Bind", cls: "muted", cell: (r) => (BIND_SHORT[r.bonding] ? `<span title="${esc(BONDING[r.bonding])}">${BIND_SHORT[r.bonding]}</span>` : ""), value: (r) => r.bonding || 0 },
@@ -327,8 +322,8 @@ async function browseItems(p) {
   // other side, or a single-faction quest lock i.quest_faction). "What can my
   // faction get", not "exclusive to my faction" -- so neutral gear stays visible.
   const exclusiveTo = "((i.allowable_race <> -1 AND (i.allowable_race & ?) <> 0 AND (i.allowable_race & ?) = 0) OR i.quest_faction = ?)";
-  if (f.faction === "a") { where.push(`NOT ${exclusiveTo}`); binds.push(RACE_HORDE, RACE_ALLIANCE, 2); }
-  else if (f.faction === "h") { where.push(`NOT ${exclusiveTo}`); binds.push(RACE_ALLIANCE, RACE_HORDE, 1); }
+  if (f.faction === "a") { where.push(`NOT ${exclusiveTo}`); binds.push(RACE_HORDE_ALL, RACE_ALLIANCE_ALL, 2); }
+  else if (f.faction === "h") { where.push(`NOT ${exclusiveTo}`); binds.push(RACE_ALLIANCE_ALL, RACE_HORDE_ALL, 1); }
   if (f.unique === "1") where.push("i.max_count = 1");
   if (f.mount === "1") where.push("i.is_mount = 1");
   // items that can drop with a random suffix ("of the Bear"). OPTIONAL SCHEMA:
@@ -569,19 +564,15 @@ async function browseGathering(p, f) {
   // tier from the spell rank word ("Rank 2" and the like sort last)
   const rankVal = (c) => SKILL_RANK_ORDER[(c.rank || "").split(" ")[0]] || 99;
   // which sides can learn it here (union of the trainers' teams)
-  const teamsText = (c) => {
+  const sides = (c, show) => {
     const s = new Set(c.trainers.map((t) => t.team || 0));
-    const parts = [];
-    if (s.has(1) || s.has(3)) parts.push("Alliance");
-    if (s.has(2) || s.has(3)) parts.push("Horde");
-    if (s.has(0)) parts.push("Neutral");
-    return parts.length ? parts.join(" · ") : "—";
+    return [1, 2, 0].filter((t) => s.has(t) || (t && s.has(3))).map(show).join(" ") || "—";
   };
   const cols = [
     { key: "name", label: "Ability", cell: (c) => spellLink(c.spell, c.rank ? `${c.name} (${c.rank})` : c.name, c.icon), value: (c) => c.name },
     { key: "tier", label: "Tier", cls: "muted", cell: (c) => esc(c.rank || ""), value: rankVal },
     { key: "trainers", label: "Trainers", cell: (c) => trainerCell(c.trainers), value: (c) => c.trainers.length },
-    { key: "faction", label: "Faction", cls: "muted", cell: (c) => esc(teamsText(c)), value: (c) => teamsText(c), group: (c) => teamsText(c) },
+    { key: "faction", label: "Faction", cls: "muted", cell: (c) => sides(c, teamBadge), value: (c) => sides(c, teamLabel), group: (c) => sides(c, teamName) },
   ];
   const filters = `<div class="filters">
     ${textField("q", "Name", f.q)}
@@ -716,8 +707,8 @@ async function browseQuests(p) {
   if (f.class !== "") { where.push("(q.reqclasses = 0 OR (q.reqclasses & ?) <> 0)"); binds.push(+f.class); }
   // faction: quest restricted to one side's races only.
   const factionCond = "(q.reqraces <> 0 AND (q.reqraces & ?) <> 0 AND (q.reqraces & ?) = 0)";
-  if (f.faction === "a") { where.push(factionCond); binds.push(RACE_ALLIANCE, RACE_HORDE); }
-  else if (f.faction === "h") { where.push(factionCond); binds.push(RACE_HORDE, RACE_ALLIANCE); }
+  if (f.faction === "a") { where.push(factionCond); binds.push(RACE_ALLIANCE_ALL, RACE_HORDE_ALL); }
+  else if (f.faction === "h") { where.push(factionCond); binds.push(RACE_HORDE_ALL, RACE_ALLIANCE_ALL); }
   const whereSql = "WHERE " + where.join(" AND ");
   // `quests.zone` is a LEAF area, so plenty of them are sub-areas with no parchment
   // of their own (Northshire Valley) -- those used to print as dead text. `sub_page`
@@ -813,7 +804,7 @@ async function browseSubzones(p) {
   if (f.q) { const ql = f.q.toLowerCase(); rows = rows.filter((r) => (r.name || "").toLowerCase().includes(ql)); }
   const cols = [
     { key: "name", label: "Subzone", cell: (r) => subzoneLink(r.entry, r.name), value: (r) => r.name || "" },
-    { key: "zone", label: "Zone", cls: "muted", groupable: true, cell: (r) => (r.zone_id ? zoneLink(r.zone_id, r.zone_name || `#${r.zone_id}`) : ""), value: (r) => r.zone_name || "", group: (r) => r.zone_name || "Unknown zone" },
+    { key: "zone", label: "Zone", cls: "muted", cell: (r) => (r.zone_id ? zoneLink(r.zone_id, r.zone_name || `#${r.zone_id}`) : ""), value: (r) => r.zone_name || "", group: (r) => r.zone_name || "Unknown zone" },
     { key: "continent", label: "Continent", cls: "muted", hideUniform: true, cell: (r) => CONTINENT[r.map_id] || "", value: (r) => CONTINENT[r.map_id] || "" },
     { key: "npcs", label: "NPCs", num: true, cls: "muted", cell: (r) => r.npcs || "", value: (r) => r.npcs || 0 },
     { key: "spawns", label: "Spawns", num: true, cls: "muted", cell: (r) => r.spawns || "", value: (r) => r.spawns || 0 },
@@ -831,7 +822,7 @@ async function browseItemsets(p) {
   const lvl = (r) => (r.maxlvl ? (r.minlvl === r.maxlvl ? `${r.minlvl}` : `${r.minlvl}-${r.maxlvl}`) : "");
   const cols = [
     { key: "name", label: "Item Set", cell: (r) => `<a class="ilink" href="?itemset=${r.id}">${esc(r.name)}</a>`, value: (r) => r.name || "" },
-    { key: "class", label: "Class", cls: "muted", groupable: true, cell: (r) => (classRestrictions(r.clsmask) || []).join(", "), value: (r) => (classRestrictions(r.clsmask) || []).join(", ") || "", group: (r) => (classRestrictions(r.clsmask) || ["Any class"]).join(", ") },
+    { key: "class", label: "Class", cls: "muted", cell: (r) => (classRestrictions(r.clsmask) || []).join(", "), value: (r) => (classRestrictions(r.clsmask) || []).join(", ") || "", group: (r) => (classRestrictions(r.clsmask) || ["Any class"]).join(", ") },
     { key: "pieces", label: "Pieces", num: true, cls: "muted", cell: (r) => r.pieces || "", value: (r) => r.pieces || 0 },
     { key: "level", label: "Req Level", num: true, cls: "muted", cell: (r) => lvl(r), value: (r) => r.maxlvl || 0 },
   ];
@@ -893,7 +884,7 @@ export async function showBrowse(kind, navigate) {
   let tableApi = null;
   if (view.rows.length) {
     tableApi = createTable(tableEl, {
-      columns: view.cols, rows: view.rows, pageSize: PAGE, groupable: true,
+      columns: view.cols, rows: view.rows, pageSize: PAGE,
       sort: p.get("sort"), dir: p.get("dir"),
       group: view.noGroup ? (p.get("groupby") || null) : (p.get("groupby") ?? (kind === "crafting" ? "prof" : null)),
       selectable: isItems, rowKey: isItems ? (r) => r.entry : undefined,

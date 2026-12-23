@@ -83,7 +83,8 @@ export const DATASET = DS.id;
 export const EXPANSION =
   (typeof location === "undefined" ? globalThis.process?.env?.EXPANSION : null)
   || DS.expansion || "vanilla";
-export const CORE = DS.core || "turtle";
+// ...and the same for the core: build-db.mjs says SQL_SOURCE=cmangos for the cmangos datasets.
+export const CORE = (typeof location === "undefined" && globalThis.process?.env?.SQL_SOURCE) || DS.core || "turtle";
 
 // ---- creature thumbnails ------------------------------------------------------
 // Wowhead serves per-expansion webthumb sets and a display_id resolves to a DIFFERENT
@@ -180,8 +181,7 @@ export const MODEL_THUMBS_BASE = `${R2_ASSETS}model-thumbs/`;
 // R2, and there is otherwise no way to look at the new files at all: in dev,
 // `?models=local` serves them from public/model3d, which is exactly where the exporter
 // writes. Dev only, so a stale local tree can never reach a visitor.
-const LOCAL_MODELS = import.meta.env.DEV
-  && new URLSearchParams(location.search).get("models") === "local";
+const LOCAL_MODELS = import.meta.env.DEV && qs.get("models") === "local";
 export const MODELS_BASE = LOCAL_MODELS
   ? `${import.meta.env.BASE_URL}model3d/` : `${R2_ASSETS}model3d/`;
 // Appended to every model3d url: the set is served with a seven-day max-age under names

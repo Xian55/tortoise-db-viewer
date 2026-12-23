@@ -54,7 +54,7 @@ public/icons/custom-atlas.{webp,json} the shippable atlas (render.js draws sprit
 - **Routing** is query-param based (SPA, no server rewrites): `?item=`, `?npc=`,
   `?quest=`, `?faction=`, `?zone=`, `?subzone=`, `?dungeon=`, `?dungeons`,
   `?browse=items|npcs|quests|factions|zones|subzones|crafting`, `?search=`, `?compare=a:b:c`
-  (item comparison), `?talents=<class>` (talent calculator), `?random`. `route()`
+  (item comparison), `?talents=<class>` (talent calculator), `?races` / `?race=<id>` / `?class=<id>`, `?random`. `route()`
   checks `?browse=` (and `?compare=`) **before** the singular entity params (browse
   URLs carry filter params like `faction=a` that collide otherwise). See `src/main.js`.
   The **dataset** (main vs dev DB) is orthogonal to `route()` — it's chosen from the
@@ -155,6 +155,7 @@ bun scripts/extract-script-sounds.mjs # LOCAL: server ScriptDev2 src + the SQL d
 python scripts/extract-sounds.py      # LOCAL: client MPQ audio -> public/sounds/**.ogg (Opus, R2-only) + scripts/data/sound-map.json (committed mapping). `--only creature,npc,zone,va,cdir,text`, `--limit N`, `--jobs N`, `--dry-run`. Needs ffmpeg. See "Sounds"
 bun scripts/extract-script-abilities.mjs # LOCAL: server ScriptDev2 src (../tortoise-wow/src/scripts) -> scripts/data/script-abilities.json (creature_template.script_name -> the spell ids that C++ fight hardcodes; gives Ragnaros/Nefarian/Onyxia an ability list they have no SQL rows for)
 bun scripts/extract-instance-bosses.mjs # LOCAL: server ScriptDev2 src (../tortoise-wow/src) + built DB -> scripts/data/instance-bosses.json (script-spawned boss entry -> instance mapId; needs build-db first)
+bun scripts/extract-vanilla-races.mjs # LOCAL: built vanilla/cmangos DB -> scripts/data/vanilla-races.json (1.12 racials + race/class pairs, what the race pages compare against). Run the vanilla/cmangos build first
 bun scripts/extract-vanilla-ids.mjs   # LOCAL: cmangos Classic SQLite DB (classicmangos.sqlite) -> scripts/data/vanilla-ids.json (vanilla-1.12 id allowlist + `edited` field-diff set; build-db flags items/creatures/quests custom = id NOT IN vanilla OR IN edited). Also field-diffs the built Turtle DB vs cmangos (run build-db first). CMANGOS_DB / TW_DB override paths
 python scripts/extract-cmangos-dbc.py # LOCAL: vanilla 1.12 client DBCs -> scripts/data/cmangos-dbc.json (areas/maps/faction/faction_template/item_display_info/skill_line_ability; fills the DBC tables cmangos's world DB omits, for the SQL_SOURCE=cmangos build). CLIENT overrides path
 SQL_SOURCE=cmangos DATA_SUBDIR=data-vanilla-cmangos bun scripts/build-db.mjs # build the vanilla/cmangos dataset from cmangos's SQLite DB (+ cmangos-dbc.json) instead of Turtle dumps
@@ -432,6 +433,27 @@ The NPC page's **Stats** tab and **Abilities** tab (wowhead-style) come from
   with cooldowns in **milliseconds**, `creature_ai_scripts` *is* the EventAI event
   table (action type 11 = cast) rather than dbscripts, and auras live in
   `creature_template_addon`. The adapter stages those under their own names.
+
+### Races and classes (`?races`, `?race=<id>`, `?class=<id>`)
+
+`src/races.js` draws them; `scripts/lib/races.mjs` derives the tables behind them (`races`,
+`race_class`, `race_spell`, `race_mount`, `class_spell`, `class_trainer`) from the server's
+`playercreateinfo*` / `player_*stats` tables, the skill lines and the trainers. No ids are written
+down, so every dataset gets its own races. Optional schema: `caps().races`.
+
+- **"Changed / New / Removed" is a comparison with 1.12**, against the committed
+  `vanilla-races.json`. Text AND cooldown count: War Stomp and Escape Artist changed only in
+  cooldown. Refresh: vanilla/cmangos build, `extract-vanilla-races.mjs`, main build.
+- **`constants.js` `RACES` is the one race table** (name, side, bit), per dataset. A side is never a
+  hardcoded mask: retail and Turtle disagree on what the masks mean, and Turtle's masks used on
+  cmangos TBC filed nearly all Horde quests as neutral. `questTeam(reqraces)` answers for the build
+  and the pages alike.
+- **A Faction column is always `render.js` `factionCol()`**, the `A` / `H` / `N` badge.
+- A talent's level is its row in the tree (10 + 5 per row): `spell_level` says 0 or 1 for several.
+- **Spell text is finished by the build** (`scripts/lib/spelltext.mjs`): codes that name another
+  spell, a charge or stack count, a target count. What `spells` has a column for stays a code and is
+  resolved by `render.js` `resolveSpellText`. cmangos carries Berserking's 10-30% in C++ only, so
+  the adapter sets it.
 
 ### Sounds (`?voicelines`, NPC Sounds tab, zone Music tab)
 
@@ -1603,8 +1625,9 @@ changes, then `bun scripts/publish-assets.mjs` to push the new tiles.
   text); `group(row)` renders the group-header label when grouped by that column
   (defaults to the cell) — use it when the cell shows a member but the group key
   is a category (e.g. crafting Source groups by "Recipe"/"Trainer"/"Auto", not by
-  each recipe's name). Pass `{groupable, group, pageSize, sort, dir, onState}` to
-  `createTable`. Browse persists sort/group in the URL via `onState` +
+  each recipe's name). Pass `{group, pageSize, sort, dir, onState}` to `createTable`.
+  "Group by" needs no switch: `table.js` `groupOptions` offers it wherever a column puts rows
+  together (`group: false` on a column or `groupable: false` on a table opts out). Browse persists sort/group in the URL via `onState` +
   `replaceState`.
 - **How many drop at once is always `main.js` `qtyCol`**: a sortable Qty column right before
   Chance, a number on every row, gone only where the whole table is ones (`hideIf`).

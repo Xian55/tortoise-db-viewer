@@ -1,10 +1,10 @@
 import "./style.css";
 import { query, queryOne, preconnect, getMeta, caps } from "./db.js";
 import * as Q from "./queries.js";
-import { qualityColor, renderTooltip, tabs, itemLink, npcLink, dungeonLink, questLink, factionLink, zoneLink, subzoneLink, spellLink, petFamilyLink, objectLink, spellTooltip, spellCost, resolveSpellText, moneyHtml, iconImg, iconGridImg, sourceTags, uiIcon, teamBadge, teamLabel, pct, esc, setIconAtlas, setModelThumbs, modelThumbUrl, readableText, craftBand, craftSkill, craftSkillCell } from "./render.js";
+import { qualityColor, renderTooltip, tabs, itemLink, npcLink, dungeonLink, questLink, factionLink, zoneLink, subzoneLink, spellLink, petFamilyLink, objectLink, spellTooltip, spellCost, resolveSpellText, moneyHtml, iconImg, iconGridImg, sourceTags, uiIcon, factionCol, pct, esc, setIconAtlas, setModelThumbs, modelThumbUrl, readableText, craftBand, craftSkill, craftSkillCell } from "./render.js";
 import { createTable } from "./table.js";
 import { entityPage, factCard, copyBtn, tabLink, many } from "./entity.js";
-import { CREATURE_TYPE, CREATURE_RANK, PROFESSION_LABEL, QUEST_TYPE, REP_STANDING, REP_TO_STANDING, REP_EXALTED, repStandingReached, CONTINENT, GAMEOBJECT_TYPE, INV_TYPE, QUALITY, ITEM_CLASS, questZoneLabel, classRestrictions, setClassMask, raceRestrictions, questFaction, npcRoles, DMG_SCHOOL, RESISTANCES, SPELL_SCHOOL, POWER_TYPE, SPELL_DISPEL, SPELL_MECHANIC, SPELL_EFFECT, SPELL_AURA, SPELL_FLAGS, GEAR_STAT_LABEL, GEAR_CRITERIA, MAX_SKILL, skinningReq } from "./constants.js";
+import { CREATURE_TYPE, CREATURE_RANK, PROFESSION_LABEL, QUEST_TYPE, REP_STANDING, REP_TO_STANDING, REP_EXALTED, repStandingReached, CONTINENT, GAMEOBJECT_TYPE, INV_TYPE, QUALITY, ITEM_CLASS, questZoneLabel, classRestrictions, setClassMask, raceRestrictions, questTeam, npcRoles, DMG_SCHOOL, RESISTANCES, SPELL_SCHOOL, POWER_TYPE, SPELL_DISPEL, SPELL_MECHANIC, SPELL_EFFECT, SPELL_AURA, SPELL_FLAGS, GEAR_STAT_LABEL, GEAR_CRITERIA, MAX_SKILL, skinningReq } from "./constants.js";
 import { showBrowse } from "./browse.js";
 import { selbarHtml, updateSelbar, wireSelbar } from "./selbar.js";
 import { showCharacters, showCharacter, showSharedLoadout } from "./character.js";
@@ -20,6 +20,7 @@ import { buildNavHtml, wireNav, closeNav } from "./nav.js";
 import { buildQuestMap } from "./questmap.js";
 import { showLeveling, showGuide } from "./guide.js";
 import { showPets, showPetFamily, showPetAbility } from "./pets.js";
+import { showRace, showClass, showRaces, gateLinks } from "./races.js";
 import { showProfPlan } from "./profplan.js";
 import { showTalents } from "./talents.js";
 import { ratioCell, outlierLine, pctBeaten, PEER_MIN } from "./context.js";
@@ -121,7 +122,7 @@ function focusSearch() {
   if (searchInput !== document.activeElement) searchInput.focus({ preventScroll: true });
 }
 
-const lvlRange = (r) => (r.level_max && r.level_max !== r.level_min ? `${r.level_min}-${r.level_max}` : (r.level_min || ""));
+export const lvlRange = (r) => (r.level_max && r.level_max !== r.level_min ? `${r.level_min}-${r.level_max}` : (r.level_min || ""));
 
 // Compact "2h" / "3h" / "12h" / "7d" / "2h13m" from a seconds value (vendor restock).
 const fmtDuration = (s) => {
@@ -152,11 +153,12 @@ const countCol = (label = "Qty") => ({
   label, num: true, cell: (r) => `${r.count || 1}`, value: (r) => r.count || 1,
   hideIf: (rows) => rows.every((r) => (r.count || 1) === 1),
 });
+const questSide = (q) => questTeam(q.reqraces);
 const stockCol = { label: "Stock", num: true, cls: "muted", cell: stockCell, value: (s) => (s.maxcount > 0 ? s.maxcount : Infinity) };
 
 // ---- sortable-table registry (mounted after innerHTML) ----
 let pendingTables = [];
-function regTable(columns, rows, opts = {}) {
+export function regTable(columns, rows, opts = {}) {
   if (!rows || !rows.length) return { html: "", count: 0 };
   const id = `t${pendingTables.length}`;
   pendingTables.push({ id, columns, rows, ...opts });
@@ -164,7 +166,7 @@ function regTable(columns, rows, opts = {}) {
   // anything driving the table from outside it (the selection bar).
   return { html: `<div class="tbl" data-table="${id}"></div>`, count: rows.length, tableId: id };
 }
-function mountTables() {
+export function mountTables() {
   const apis = new Map();
   for (const s of pendingTables) {
     const el = app.querySelector(`[data-table="${s.id}"]`);
@@ -176,7 +178,7 @@ function mountTables() {
   wireAudio(app);
   return apis;
 }
-function wireTabs() {
+export function wireTabs() {
   const bar = app.querySelector(".tabbar");
   if (!bar) return;
   bar.addEventListener("click", (e) => {
@@ -518,6 +520,10 @@ function route() {
   else if (params.get("characters") !== null) return showCharacters(navigate);
   else if (params.get("weightset")) return showSharedWeightSet(params.get("weightset"), navigate);
   else if (params.get("weights") !== null) return showWeightSets(navigate);
+  // Last: `race` and `class` are also parameters of pages above (dressing room, browse).
+  else if (params.get("races") !== null) return showRaces();
+  else if (params.get("race")) return showRace(Number(params.get("race")));
+  else if (params.get("class")) return showClass(Number(params.get("class")));
   else if (term) { searchInput.value = term; return showSearch(term); }
   else return showHome();
 }
@@ -530,7 +536,7 @@ const SHARE_PREFIX = { item: "i", npc: "n", quest: "q", spell: "s", object: "o",
 // Drives the "{ } JSON" button next to Share.
 const API_PREFIX = { item: "i", npc: "n", quest: "q", spell: "s" };
 // Kinds with neither: their Share button copies the plain page address.
-const PLAIN_SHARE = ["subzone", "dungeon", "sound", "icon", "petfamily", "petability"];
+const PLAIN_SHARE = ["subzone", "dungeon", "sound", "icon", "petfamily", "petability", "race", "class"];
 // The entity on screen, as [param, id].
 function currentEntity() {
   const params = new URLSearchParams(location.search);
@@ -708,6 +714,7 @@ function showHome() {
 
     ${section("Browse the database", [
       card("?browse=items", "inv_sword_27", "Items", "Filter by slot, stat, and source; rank by gear score."),
+      card("?races", "spell_holy_prayeroffortitude", "Races & Classes", "Racials, spells by tree, and who can play what."),
       card("?browse=itemsets", "inv_chest_plate01", "Item Sets", "Tier & dungeon sets with their bonuses."),
       card("?browse=npcs", "inv_misc_head_dragon_01", "NPCs", "Creatures, loot, locations."),
       card("?pets", "ability_hunter_beasttaming", "Hunter Pets", "Tameable families — diet, abilities, where to tame."),
@@ -1099,7 +1106,7 @@ async function showItem(id) {
   ];
   const soldCols = [
     { label: "Vendor", cell: (s) => npcLink(s.entry, s.name), value: (s) => s.name },
-    { label: "Faction", cls: "muted", cell: (s) => teamBadge(s.team), value: (s) => teamLabel(s.team) },
+    factionCol(),
     { label: "Level", num: true, cls: "muted", cell: (s) => lvlRange(s), value: (s) => s.level_max || s.level_min || 0 },
     { label: "Location", cls: "muted", cell: (s) => (soldLoc.get(s.entry) || {}).html || "", value: (s) => (soldLoc.get(s.entry) || {}).text || "" },
     stockCol,
@@ -1120,7 +1127,7 @@ async function showItem(id) {
     { label: "Quest", cell: (q) => questLink(q.entry, q.title) + (showChoice && q.role === "choice" ? ' <span class="muted">(choice)</span>' : ""), value: (q) => q.title },
     { label: "Level", num: true, cls: "muted", cell: (q) => q.level || "", value: (q) => q.level || 0 },
     { label: "Req Lvl", num: true, cls: "muted", cell: (q) => q.minlevel || "", value: (q) => q.minlevel || 0 },
-    { label: "Faction", cell: (q) => { const f = questFaction(q.reqraces); return `<span class="tagx fac-${f.toLowerCase()}">${f}</span>`; }, value: (q) => questFaction(q.reqraces) },
+    factionCol(questSide),
     ...(showQty ? [{ label: "Qty", num: true, cls: "muted", cell: (q) => q.count, value: (q) => q.count || 0 }] : []),
   ];
   const reagentForCols = [
@@ -1181,9 +1188,9 @@ async function showItem(id) {
   const droppedWorld = it.world_drop ? dropped.filter((d) => (dchance(d) || 0) < 1) : [];
 
   const tabDefs = [
-    { id: "dropped", label: "Dropped by", ...regTable(droppedCols, droppedMain, { groupable: true }) },
-    { id: "worlddrop", label: "World drop from", ...regTable(droppedCols, droppedWorld, { groupable: true }) },
-    { id: "object", label: "Found in object", ...regTable(gatherCols, gatherRows, { pageSize: 200, groupable: true, group: 0, sort: "Spawns", dir: "d" }) },
+    { id: "dropped", label: "Dropped by", ...regTable(droppedCols, droppedMain) },
+    { id: "worlddrop", label: "World drop from", ...regTable(droppedCols, droppedWorld) },
+    { id: "object", label: "Found in object", ...regTable(gatherCols, gatherRows, { pageSize: 200, group: 0, sort: "Spawns", dir: "d" }) },
     { id: "sold", label: "Sold by", ...regTable(soldCols, sold) },
     { id: "teaches", label: "Teaches", ...regTable(teachesCols, teaches) },
     { id: "contains", label: "Contains", ...regTable(itemChanceCols, contains) },
@@ -2114,7 +2121,7 @@ function setSummary(members, statRows) {
       value: (r) => r.v[m.entry] || 0,
     })),
   ];
-  return `<h2>Summary</h2><div class="set-summary">${regTable(cols, rows).html}</div>`;
+  return `<h2>Summary</h2><div class="set-summary">${regTable(cols, rows, { groupable: false }).html}</div>`;
 }
 
 async function showItemSet(id) {
@@ -2147,7 +2154,7 @@ async function showItemSet(id) {
     const v = members.map((m) => m[key]).filter(Boolean), lo = Math.min(...v), hi = Math.max(...v);
     return !v.length ? "" : lo === hi ? `${lo}` : `${lo}-${hi}`;
   };
-  const cls = classRestrictions(setClassMask(members));
+  const gates = await gateLinks({ classes: setClassMask(members) });
   app.innerHTML = entityPage({
     cls: "item-set-page", title: esc(set.name),
     facts: [
@@ -2155,7 +2162,7 @@ async function showItemSet(id) {
       ["Set ID", set.id + copyBtn(set.id, "set ID")],
       ["Pieces", `${members.length}`],
       ["Requires", span("required_level") && `Level ${span("required_level")}`],
-      ["Classes", cls && esc(cls.join(", "))],
+      ["Classes", gates.classes],
       ["Preview", dressQuery && `<a class="nav" href="?dressing&${dressQuery}">Try it on a character ›</a>`, "item-dress"],
     ],
     aside: renderItemSet(members, bonuses),
@@ -2274,7 +2281,7 @@ async function showSpell(id) {
   ];
   const trainerCols = [
     { label: "Trainer", cell: (r) => npcLink(r.entry, r.name), value: (r) => r.name },
-    { label: "Faction", cls: "muted", cell: (r) => teamBadge(r.team), value: (r) => teamLabel(r.team) },
+    factionCol(),
     { label: "Level", num: true, cls: "muted", cell: (r) => lvlRange(r), value: (r) => r.level_max || r.level_min || 0 },
     { label: "Location", cls: "muted", cell: (r) => (trainerLoc.get(r.entry) || {}).html || "", value: (r) => (trainerLoc.get(r.entry) || {}).text || "" },
   ];
@@ -2344,7 +2351,6 @@ async function showSpell(id) {
       ],
       rows: petLearn,
       pageSize: 25,
-      groupable: true,
       group: "family",
       sort: "level",
     });
@@ -2361,7 +2367,7 @@ function zoneCellHtml(areaid, name, mapType) {
 // location cells using each spawn's precomputed home zone (exact, from build-db).
 // Picks the zone holding the most of the entry's spawns. Used by the quest
 // giver/ender/chain tabs and the item / required-item drop tabs.
-async function resolveNpcLocations(entries, kind = "c") {
+export async function resolveNpcLocations(entries, kind = "c") {
   const out = new Map();
   const uniq = [...new Set(entries)].filter(Boolean);
   if (!uniq.length) return out;
@@ -2505,7 +2511,7 @@ function npcStatsPane(npc, peers) {
       cell: (r) => ratioCell(r.ratio), value: (r) => r.ratio || 0,
     },
   ];
-  const t = regTable(columns, rows, { groupable: true, group: "cat" });
+  const t = regTable(columns, rows, { group: "cat" });
   const med = peers && peers.n >= NPC_PEER_MIN ? peers : null;
   // Headline the one stat that makes this creature unusual (Gor'tesh hits for ~3x a
   // typical level 54 mob) -- the ratio column already carries it, but only a reader
@@ -2776,8 +2782,8 @@ async function showNpc(id) {
 
   const tabDefs = [
     { id: "stats", label: "Stats", ...npcStatsPane(npc, peers) },
-    { id: "abilities", label: "Abilities", ...regTable(abilityCols, abilities, { groupable: true }) },
-    { id: "sounds", label: "Sounds", ...regTable(soundCols, soundRows, { groupable: true, group: "Type", pageSize: 100 }) },
+    { id: "abilities", label: "Abilities", ...regTable(abilityCols, abilities) },
+    { id: "sounds", label: "Sounds", ...regTable(soundCols, soundRows, { group: "Type", pageSize: 100 }) },
     { id: "gossip", label: "Gossip", ...regTable(gossipCols, npcGossip, { pageSize: 50 }) },
     { id: "petabilities", label: "Pet Abilities", ...regTable(petAbilCols, petAbil) },
     { id: "teaches", label: "Teaches", ...regTable(teachesCols, trains) },
@@ -3204,7 +3210,7 @@ async function showSounds() {
       : all;
     countEl.textContent = `${rows.length.toLocaleString()} shown`;
     out.innerHTML = "";
-    const spec = regTable(cols, rows, { pageSize: 100, groupable: true });
+    const spec = regTable(cols, rows, { pageSize: 100 });
     out.innerHTML = spec.html;
     mountTables();
   };
@@ -3416,7 +3422,7 @@ async function showQuest(id) {
   } else {
     category = esc(questZoneLabel(q.zone, q.zone_name) || "");
   }
-  const classes = classRestrictions(q.reqclasses), races = raceRestrictions(q.reqraces);
+  const classes = classRestrictions(q.reqclasses), gates = await gateLinks({ classes: q.reqclasses, races: q.reqraces });
   const requires = [
     q.minlevel > 0 && `Level ${q.minlevel}`,
     q.reqskill > 0 && esc(PROFESSION_LABEL[q.reqskill] || `skill ${q.reqskill}`) + (q.reqskillvalue > 0 ? ` (${q.reqskillvalue})` : ""),
@@ -3679,8 +3685,8 @@ async function showQuest(id) {
       ["Level", q.level > 0 ? q.level : ""],
       ["Quest ID", q.entry + copyBtn(q.entry, "quest ID")],
       ["Requires", requires],
-      ["Classes", classes && esc(classes.join(", "))],
-      ["Races", races && esc(races.join(", "))],
+      ["Classes", gates.classes],
+      ["Races", gates.races],
       ["Location", place],
       ["Category", classes && category === classes.join() ? "" : category],
       ["Walkthrough", ytUrl && `<a class="yt-link" href="${ytUrl}" target="_blank" rel="noopener noreferrer">▶ Watch on YouTube</a>`],
@@ -3795,7 +3801,7 @@ async function showFaction(id) {
   </details>` : "";
 
   const tabDefs = [
-    { id: "items", label: "Items", ...regTable(itemCols, items, { pageSize: 200, groupable: true, group: 1 }) },
+    { id: "items", label: "Items", ...regTable(itemCols, items, { pageSize: 200, group: 1 }) },
     { id: "quests", label: "Rep from quests", ...regTable(questColsF, quests, { pageSize: 100 }) },
     { id: "mobs", label: "Rep from kills", ...regTable(mobCols, mobs, { pageSize: 100 }) },
     { id: "members", label: "Members", ...regTable(memberCols, members, { pageSize: 100 }) },
@@ -3933,7 +3939,7 @@ const zoneLootCols = () => [
 const zoneQuestCols = () => [
   { label: "Quest", cell: (r) => questLink(r.entry, r.title), value: (r) => r.title },
   { label: "Level", num: true, cls: "muted", cell: (r) => r.level || "", value: (r) => r.level || 0 },
-  { label: "Faction", cell: (r) => { const f = questFaction(r.reqraces); return `<span class="tagx fac-${f.toLowerCase()}">${f}</span>`; }, value: (r) => questFaction(r.reqraces) },
+  factionCol(questSide),
   { label: "Quest Giver", cls: "muted", cell: (r) => (r.giver_id ? npcLink(r.giver_id, r.giver) : ""), value: (r) => r.giver || "" },
 ];
 // Farming: best gold targets, sorted by total expected drop value. Each links to its
@@ -4038,7 +4044,7 @@ async function showZone(id, gatherItem = null) {
     { label: "Quests", num: true, cls: "muted", cell: (r) => r.quests || "", value: (r) => r.quests || 0 },
   ];
   const tabDefs = [
-    ...(isInstance ? [{ id: "bosses", label: "Boss Loot", ...regTable(bossCols, bossLoot, { pageSize: 500, groupable: true, group: 0 }) }] : []),
+    ...(isInstance ? [{ id: "bosses", label: "Boss Loot", ...regTable(bossCols, bossLoot, { pageSize: 500, group: 0 }) }] : []),
     { id: "npcs", label: "NPCs", ...regTable(zoneNpcCols(shownNpcs), npcs, { pageSize: 100 }) },
     ...(farmRows.length ? [{ id: "farm", label: "Farming", ...regTable(zoneFarmCols(z.areaid), farmRows, { pageSize: 100, sort: "Total value", dir: "d" }) }] : []),
     { id: "quests", label: "Quests", ...regTable(zoneQuestCols(), zoneQuests, { pageSize: 100 }) },
@@ -4476,11 +4482,11 @@ async function showDungeon(id) {
   const questCols = [
     { label: "Quest", cell: (r) => questLink(r.entry, r.title), value: (r) => r.title },
     { label: "Level", num: true, cls: "muted", cell: (r) => r.level || "", value: (r) => r.level || 0 },
-    { label: "Faction", cell: (r) => { const f = questFaction(r.reqraces); return `<span class="tagx fac-${f.toLowerCase()}">${f}</span>`; }, value: (r) => questFaction(r.reqraces) },
+    factionCol(questSide),
     { label: "Quest Giver", cls: "muted", cell: (r) => (r.giver_id ? npcLink(r.giver_id, r.giver) : ""), value: (r) => r.giver || "" },
   ];
   const tabDefs = [
-    { id: "bosses", label: "Boss Loot", ...regTable(bossCols, bossLoot, { pageSize: 500, groupable: true, group: 0 }) },
+    { id: "bosses", label: "Boss Loot", ...regTable(bossCols, bossLoot, { pageSize: 500, group: 0 }) },
     { id: "npcs", label: "Creatures", ...regTable(npcCols, npcs) },
     { id: "quests", label: "Quests", ...regTable(questCols, dquests, { pageSize: 100 }) },
     { id: "loot", label: "All Loot", ...regTable(lootCols, loot, { pageSize: 200 }) },
