@@ -17,14 +17,15 @@ async function openMenu(url) {
   })));
 }
 
-// A plain vanilla item is on all four sites, each with its own URL shape.
+// A plain vanilla item is on all five sites, each with its own URL shape.
 async function testExternalItem(id) {
   const rows = await openMenu(`?item=${id}`);
   const by = Object.fromEntries(rows.map((r) => [r.label, r]));
-  const ok = rows.length === 4
+  const ok = rows.length === 5
     && by["Wowhead"].href === `https://www.wowhead.com/classic/item=${id}`
     && by["TurtleDB"].href === `https://turtledb.cthuly.com/site/item/${id}.html`
     && by["OctoWow"].href === `https://octowow.st/db/?item=${id}`
+    && by["CapyCraft"].href === `https://database.capycraft.io/item/${id}`
     && by["WoW Classic DB"].href === `https://wowclassicdb.com/item/${id}`
     && rows.every((r) => !r.off);
   console.log(`external item ${id}: ${JSON.stringify(rows.map((r) => r.label + "=" + r.href))} ok=${ok}`);
@@ -35,7 +36,7 @@ async function testExternalItem(id) {
 async function testExternalOrder(id) {
   const rows = await openMenu(`?item=${id}`);
   const order = rows.map((r) => r.label);
-  const ok = order[0] === "TurtleDB" && order[1] === "OctoWow";
+  const ok = order.slice(0, 3).join() === "TurtleDB,OctoWow,CapyCraft";
   console.log(`external order: [${order.join(", ")}] ok=${ok}`);
   return ok;
 }
@@ -48,21 +49,31 @@ async function testExternalCustom(id) {
   const live = rows.filter((r) => !r.off).map((r) => r.label);
   const reason = (rows.find((r) => r.off) || {}).host;
   const ok = off.includes("Wowhead") && off.includes("WoW Classic DB")
-    && live.includes("TurtleDB") && live.includes("OctoWow")
+    && live.join() === "TurtleDB,OctoWow,CapyCraft"
     && /vanilla/.test(reason || "");
   console.log(`external custom ${id}: off=[${off.join(",")}] live=[${live.join(",")}] reason="${reason}" ok=${ok}`);
   return ok;
 }
 
 // A site with no page for the KIND is dropped, not greyed: TurtleDB/OctoWow have no
-// zone pages, and a permanently-dead row on every zone page says nothing about the zone.
+// zone pages (CapyCraft does), and a permanently-dead row on every zone page says nothing about the zone.
 async function testExternalZone(id) {
   const rows = await openMenu(`?zone=${id}`);
   const labels = rows.map((r) => r.label);
   const chat = (await page.$(".xt-chat")) !== null;
-  const ok = rows.length === 2 && labels.includes("Wowhead") && labels.includes("WoW Classic DB") && !chat;
+  const ok = rows.length === 3 && rows[0].href === `https://database.capycraft.io/zone/${id}` && labels.includes("Wowhead") && labels.includes("WoW Classic DB") && !chat;
   console.log(`external zone ${id}: [${labels.join(", ")}] chatBtn=${chat} ok=${ok}`);
   return ok;
+}
+
+// Sites name the kinds differently: an NPC is a "creature" on CapyCraft, a set an "item-set".
+async function testExternalKinds() {
+  const got = [];
+  for (const url of ["?npc=202", "?quest=156", "?spell=50033", "?object=1731", "?faction=72", "?itemset=209"]) {
+    got.push((await openMenu(url)).find((r) => r.label === "CapyCraft")?.href.replace("https://database.capycraft.io/", ""));
+  }
+  console.log(`external kinds: [${got}]`);
+  return got.join() === "creature/202,quest/156,spell/50033,object/1731,faction/72,item-set/209";
 }
 
 // Escape closes the menu (and the click-away/Escape handlers are module-level, so this
@@ -145,6 +156,7 @@ smoke("external item 2770", () => testExternalItem(2770));
 smoke("external order turtle-first", () => testExternalOrder(2770));
 smoke("external custom 55057", () => testExternalCustom(55057));
 smoke("external zone 12", () => testExternalZone(12));
+smoke("external kinds on capycraft", () => testExternalKinds());
 smoke("external menu on a phone 858", () => testExternalPhone(858));
 smoke("external menu closes", () => testExternalClose());
 // The macro's pipes are the literal three characters T (see external.js: `|` cannot be
