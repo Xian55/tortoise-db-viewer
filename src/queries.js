@@ -1255,12 +1255,14 @@ export const Q_QUEST_ITEMS = `
   LEFT JOIN item_display_info di ON di.ID = i.display_id
   WHERE qi.quest = ?1`;
 
-// Every quest's reward items, for the quest list. rowid = the order the quest lists them in.
-export const Q_QUEST_REWARDS = `
-  SELECT qi.quest, qi.role, qi.count, i.entry, i.name, i.quality, di.icon
-  FROM quest_item qi JOIN items i ON i.entry = qi.item
+// XP and reward items of the given quests, a row per item (one without an item where there is
+// none). A long list reads the whole table. rowid = the order the quest lists its items in.
+export const qQuestRewards = (ids) => `
+  SELECT q.entry AS quest, q.xp, qi.role, qi.count, i.entry, i.name, i.quality, di.icon
+  FROM quests q LEFT JOIN quest_item qi ON qi.quest = q.entry AND qi.role IN ('reward', 'choice')
+  LEFT JOIN items i ON i.entry = qi.item
   LEFT JOIN item_display_info di ON di.ID = i.display_id
-  WHERE qi.role IN ('reward', 'choice') ORDER BY qi.rowid`;
+  ${ids.length > 1000 ? "" : `WHERE q.entry IN (${ids.map(Number).join()})`} ORDER BY qi.rowid`;
 
 // Kill/interact objectives: creatures (is_go=0) and gameobjects (is_go=1).
 export const Q_QUEST_CREATURES = `

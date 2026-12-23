@@ -3,6 +3,7 @@ import { query, queryOne, preconnect, getMeta, caps } from "./db.js";
 import * as Q from "./queries.js";
 import { qualityColor, renderTooltip, tabs, itemLink, itemSetLink, npcLink, dungeonLink, questLink, factionLink, zoneLink, subzoneLink, spellLink, petFamilyLink, objectLink, spellTooltip, spellCost, resolveSpellText, moneyHtml, iconImg, iconGridImg, sourceTags, uiIcon, factionCol, pct, esc, setIconAtlas, setModelThumbs, modelThumbUrl, readableText, craftBand, craftSkill, craftSkillCell } from "./render.js";
 import { createTable } from "./table.js";
+import { rewardCols, withRewards } from "./questcols.js";
 import { entityPage, factCard, copyBtn, tabLink, many } from "./entity.js";
 import { CREATURE_TYPE, CREATURE_RANK, PROFESSION_LABEL, QUEST_TYPE, REP_STANDING, REP_TO_STANDING, REP_EXALTED, repStandingReached, CONTINENT, GAMEOBJECT_TYPE, INV_TYPE, QUALITY, ITEM_CLASS, questZoneLabel, classRestrictions, setClassMask, raceRestrictions, questTeam, npcRoles, DMG_SCHOOL, RESISTANCES, SPELL_SCHOOL, POWER_TYPE, SPELL_DISPEL, SPELL_MECHANIC, SPELL_EFFECT, SPELL_AURA, SPELL_FLAGS, GEAR_STAT_LABEL, GEAR_CRITERIA, MAX_SKILL, skinningReq } from "./constants.js";
 import { showBrowse } from "./browse.js";
@@ -773,7 +774,7 @@ async function showSearch(term) {
     { label: "Req", num: true, cls: "muted", cell: (r) => r.required_level || "", value: (r) => r.required_level || 0 },
   ];
   // exact home zone per NPC result (precomputed; same as everywhere else)
-  const npcLoc = await resolveNpcLocations(res.npcs.map((n) => n.entry));
+  const [npcLoc] = await Promise.all([resolveNpcLocations(res.npcs.map((n) => n.entry)), withRewards(res.quests)]);
   const npcCols = [
     { label: "Name", cell: (r) => npcLink(r.entry, r.name) + (r.subname ? ` <span class="muted">&lt;${esc(r.subname)}&gt;</span>` : ""), value: (r) => r.name },
     { label: "Level", num: true, cls: "muted", cell: (r) => lvlRange(r), value: (r) => r.level_max || r.level_min || 0 },
@@ -791,6 +792,7 @@ async function showSearch(term) {
         : r.sub_page ? subzoneLink(r.zone, questZoneLabel(r.zone, r.zone_name))
         : esc(questZoneLabel(r.zone, r.zone_name)),
       value: (r) => questZoneLabel(r.zone, r.zone_name) },
+    ...rewardCols,
   ];
   const dungeonCols = [
     { label: "Name", cell: (r) => dungeonLink(r.id, r.name), value: (r) => r.name },
@@ -1012,8 +1014,8 @@ async function showItem(id) {
   const [dropped, objects, sold, contained, contains, disen, quests, starts, createdBy, reagentFor, teaches, srcRows, gatherSpawns, sameModel] =
     await Promise.all([
       query(Q.Q_DROPPED_BY, [id]), query(Q.Q_OBJECT_SOURCE, [id]), query(Q.Q_SOLD_BY, [id]),
-      query(Q.Q_CONTAINED_IN, [id]), query(Q.Q_CONTAINS, [id]), query(Q.Q_DISENCHANTS_INTO, [id]), query(Q.Q_QUEST_ITEM, [id]),
-      query(Q.Q_STARTS_QUEST, [id]), query(Q.Q_CREATED_BY, [id]), query(Q.Q_REAGENT_FOR, [id]),
+      query(Q.Q_CONTAINED_IN, [id]), query(Q.Q_CONTAINS, [id]), query(Q.Q_DISENCHANTS_INTO, [id]), withRewards(query(Q.Q_QUEST_ITEM, [id])),
+      withRewards(query(Q.Q_STARTS_QUEST, [id])), query(Q.Q_CREATED_BY, [id]), query(Q.Q_REAGENT_FOR, [id]),
       query(Q.Q_TEACHES, [id]), query(Q.Q_ITEM_SOURCES, [id]), query(Q.Q_ITEM_OBJECT_SPAWNS, [id]),
       it.display_id ? query(Q.Q_SAME_MODEL, [it.display_id, id]) : Promise.resolve([]),
     ]);
@@ -1129,6 +1131,7 @@ async function showItem(id) {
     { label: "Req Lvl", num: true, cls: "muted", cell: (q) => q.minlevel || "", value: (q) => q.minlevel || 0 },
     factionCol(questSide),
     ...(showQty ? [{ label: "Qty", num: true, cls: "muted", cell: (q) => q.count, value: (q) => q.count || 0 }] : []),
+    ...rewardCols,
   ];
   const reagentForCols = [
     { label: "Creates",
@@ -2184,7 +2187,7 @@ async function showSpell(id) {
     query(Q.Q_SPELL_PRODUCES, [id]), query(Q.Q_SPELL_REAGENTS, [id]),
     query(Q.Q_SPELL_USED_BY, [id]), queryOne(Q.Q_SPELL_SOURCE, [id]),
     query(Q.Q_SPELL_TRAINERS, [id]), query(Q.Q_SPELL_BOOKS, [id]),
-    query(Q.Q_SPELL_REWARD_QUESTS, [id]),
+    withRewards(query(Q.Q_SPELL_REWARD_QUESTS, [id])),
     queryOne(Q.Q_PET_ABILITY_BY_SPELL, [id]),
   ]);
   // If this spell is a hunter pet ability, list the beasts you can tame to learn this rank.
@@ -2291,6 +2294,7 @@ async function showSpell(id) {
   const rewQuestCols = [
     { label: "Quest", cell: (r) => questLink(r.entry, r.title), value: (r) => r.title },
     { label: "Level", num: true, cls: "muted", cell: (r) => r.level || "", value: (r) => r.level || 0 },
+    ...rewardCols,
   ];
 
   const tabDefs = [
@@ -2572,8 +2576,8 @@ async function showNpc(id) {
 
   const [loot, skin, pick, sells, starts, ends, objectiveOf, maps, trains, npcSpawns, npcFaction, mountSrc, abilities, peers, petAbil, petRanks] = await Promise.all([
     query(Q.Q_NPC_LOOT, [id]), query(Q.Q_NPC_SKIN, [id]), query(Q.Q_NPC_PICK, [id]),
-    query(Q.Q_NPC_SELLS, [id]), query(Q.Q_NPC_STARTS, [id]), query(Q.Q_NPC_ENDS, [id]),
-    query(Q.Q_NPC_OBJECTIVE_OF, [id]), query(Q.Q_NPC_MAPS, [id]),
+    query(Q.Q_NPC_SELLS, [id]), withRewards(query(Q.Q_NPC_STARTS, [id])), withRewards(query(Q.Q_NPC_ENDS, [id])),
+    withRewards(query(Q.Q_NPC_OBJECTIVE_OF, [id])), query(Q.Q_NPC_MAPS, [id]),
     query(Q.Q_NPC_TRAINS, [id]), query(Q.qNpcSpawns((await caps()).spawnSub), [id]), queryOne(Q.Q_NPC_FACTION, [id]),
     query(Q.Q_MOUNT_SOURCE, [id]), query(Q.Q_NPC_ABILITIES, [id]),
     // ?3..?6 are the creature's own health/armor/DPS/AP -- the query returns its rank
@@ -2681,11 +2685,13 @@ async function showNpc(id) {
   const questCols = [
     { label: "Quest", cell: (q) => questLink(q.entry, q.title), value: (q) => q.title },
     { label: "Level", num: true, cls: "muted", cell: (q) => q.level || "", value: (q) => q.level || 0 },
+    ...rewardCols,
   ];
   const objectiveCols = [
     { label: "Quest", cell: (q) => questLink(q.entry, q.title), value: (q) => q.title },
     { label: "Level", num: true, cls: "muted", cell: (q) => q.level || "", value: (q) => q.level || 0 },
     countCol("Needed"),
+    ...rewardCols,
   ];
   const rankNum = (r) => { const m = (r.rank || "").match(/\d+/); return m ? +m[0] : 0; };
   const teachesCols = [
@@ -2868,9 +2874,9 @@ async function showObject(id) {
   const [loot, spawns, starts, ends, objectiveOf] = await Promise.all([
     lootIds.length ? query(Q.qObjectLoot(lootIds.length), lootIds) : [],
     entryIds.length ? query(Q.qObjectSpawns(entryIds.length), entryIds) : [],
-    query(Q.qObjectQuestStart(entryIds.length), entryIds),
-    query(Q.qObjectQuestEnd(entryIds.length), entryIds),
-    query(Q.qObjectObjectiveOf(entryIds.length), entryIds),
+    withRewards(query(Q.qObjectQuestStart(entryIds.length), entryIds)),
+    withRewards(query(Q.qObjectQuestEnd(entryIds.length), entryIds)),
+    withRewards(query(Q.qObjectObjectiveOf(entryIds.length), entryIds)),
   ]);
   // Spawns that come from a player report, not the server data (see build-db
   // `reported_spawn`): the marker is approximate and the page has to say so.
@@ -2908,13 +2914,14 @@ async function showObject(id) {
   const objectiveCols = [
     ...questCols,
     countCol("Needed"),
+    ...rewardCols,
   ];
 
   const typeLabel = GAMEOBJECT_TYPE[obj.type] || "Object";
   const tabDefs = [];
   if (loot.length) tabDefs.push({ id: "contains", label: "Contains", ...regTable(lootCols, loot) });
-  if (starts.length) tabDefs.push({ id: "starts", label: "Starts quests", ...regTable(questCols, starts) });
-  if (ends.length) tabDefs.push({ id: "ends", label: "Ends quests", ...regTable(questCols, ends) });
+  if (starts.length) tabDefs.push({ id: "starts", label: "Starts quests", ...regTable([...questCols, ...rewardCols], starts) });
+  if (ends.length) tabDefs.push({ id: "ends", label: "Ends quests", ...regTable([...questCols, ...rewardCols], ends) });
   if (objectiveOf.length) tabDefs.push({ id: "objective", label: "Objective of", ...regTable(objectiveCols, objectiveOf) });
 
   // Zone switcher (one button per zone the object spawns in), like the floor switcher.
@@ -3397,7 +3404,7 @@ async function showQuest(id) {
       query(Q.Q_QUEST_GIVERS_GO, [id]), query(Q.Q_QUEST_ENDERS_GO, [id]),
       query(Q.Q_QUEST_ITEMS, [id]), query(Q.Q_QUEST_CREATURES, [id]), query(Q.Q_QUEST_REP, [id]),
       q.rewspell ? queryOne(Q.Q_SPELL, [q.rewspell]) : null,
-      query(Q.Q_QUEST_CHAIN, [id]),
+      withRewards(query(Q.Q_QUEST_CHAIN, [id])),
     ]);
 
   const byRole = (role) => qitems.filter((r) => r.role === role);
@@ -3639,6 +3646,7 @@ async function showQuest(id) {
       } },
     { label: "Level", num: true, cls: "muted", cell: (r) => (r.level > 0 ? r.level : ""), value: (r) => r.level || 0 },
     { label: "Starts at", cls: "muted", cell: (r) => r.startHtml, value: (r) => r.startText },
+    ...rewardCols,
   ];
   // Required items grouped by item (one collapsible row per objective); each row =
   // a drop source + its zone. group() renders the item link + qty in the header.
@@ -3735,7 +3743,7 @@ async function showFaction(id) {
   document.title = `${name} - Tortoise-WoW DB`;
 
   const [items, quests, members, mobs] = await Promise.all([
-    query(Q.Q_FACTION_ITEMS, [id]), query(Q.Q_FACTION_QUESTS, [id]), query(Q.Q_FACTION_NPCS, [id]),
+    query(Q.Q_FACTION_ITEMS, [id]), withRewards(query(Q.Q_FACTION_QUESTS, [id])), query(Q.Q_FACTION_NPCS, [id]),
     query(Q.Q_FACTION_MOBS, [id]),
   ]);
   const npcLoc = await resolveNpcLocations([...members.map((m) => m.entry), ...mobs.map((m) => m.entry)]);
@@ -3751,6 +3759,7 @@ async function showFaction(id) {
     { label: "Quest", cell: (r) => questLink(r.entry, r.title), value: (r) => r.title },
     { label: "Level", num: true, cls: "muted", cell: (r) => r.level || "", value: (r) => r.level || 0 },
     { label: "Rep", num: true, cls: "muted", cell: (r) => `+${r.value}`, value: (r) => r.value || 0 },
+    ...rewardCols,
   ];
   const memberCols = [
     { label: "NPC", cell: (r) => npcLink(r.entry, r.name), value: (r) => r.name },
@@ -3941,6 +3950,7 @@ const zoneQuestCols = () => [
   { label: "Level", num: true, cls: "muted", cell: (r) => r.level || "", value: (r) => r.level || 0 },
   factionCol(questSide),
   { label: "Quest Giver", cls: "muted", cell: (r) => (r.giver_id ? npcLink(r.giver_id, r.giver) : ""), value: (r) => r.giver || "" },
+  ...rewardCols,
 ];
 // Farming: best gold targets, sorted by total expected drop value. Each links to its
 // own page focused on `fz` (the parchment zone) so its map opens here.
@@ -3994,7 +4004,7 @@ async function showZone(id, gatherItem = null) {
     gatherItem ? queryOne(Q.Q_ITEM_ICON, [gatherItem]) : null,
     isInstance ? query(Q.Q_DUNGEON_BOSS_LOOT, mz) : [],
     isInstance ? query(Q.Q_MAP_BOSSES, mz) : [],
-    isInstance ? query(Q.Q_DUNGEON_QUESTS, [z.mapid, z.name]) : query(Q.Q_ZONE_QUESTS, az),
+    withRewards(isInstance ? query(Q.Q_DUNGEON_QUESTS, [z.mapid, z.name]) : query(Q.Q_ZONE_QUESTS, az)),
     isInstance ? query(Q.Q_MAP_FLOORS, mz) : [],
     !isInstance && hasSubzones ? query(Q.Q_ZONE_SUBZONES, az) : [],
   ]);
@@ -4203,7 +4213,7 @@ async function showSubzone(id) {
     query(Q.Q_SUBZONE_LOOT, sp),
     // Q_ZONE_QUESTS already rolls up `q.zone = ?1 OR a.zone_id = ?1`, which given a
     // leaf area means "this sub-area's quests, plus any of its own children's".
-    query(Q.Q_ZONE_QUESTS, [id]),
+    withRewards(query(Q.Q_ZONE_QUESTS, [id])),
   ]);
 
   const npcs = dedupeSpawns(spawns), objs = dedupeSpawns(objects);
@@ -4491,7 +4501,7 @@ async function showDungeon(id) {
   const typeLabel = map.type === 2 ? "Raid" : "Dungeon";
   const [bossLoot, npcs, loot, dquests] = await Promise.all([
     query(Q.Q_DUNGEON_BOSS_LOOT, [id]), query(Q.Q_DUNGEON_NPCS, [id]), query(Q.Q_DUNGEON_LOOT, [id]),
-    query(Q.Q_DUNGEON_QUESTS, [id, map.name]),
+    withRewards(query(Q.Q_DUNGEON_QUESTS, [id, map.name])),
   ]);
 
   const bossCols = [
@@ -4510,16 +4520,10 @@ async function showDungeon(id) {
     { label: "iLvl", num: true, cls: "muted", cell: (i) => i.item_level || "", value: (i) => i.item_level || 0 },
     { label: "Req", num: true, cls: "muted", cell: (i) => i.required_level || "", value: (i) => i.required_level || 0 },
   ];
-  const questCols = [
-    { label: "Quest", cell: (r) => questLink(r.entry, r.title), value: (r) => r.title },
-    { label: "Level", num: true, cls: "muted", cell: (r) => r.level || "", value: (r) => r.level || 0 },
-    factionCol(questSide),
-    { label: "Quest Giver", cls: "muted", cell: (r) => (r.giver_id ? npcLink(r.giver_id, r.giver) : ""), value: (r) => r.giver || "" },
-  ];
   const tabDefs = [
     { id: "bosses", label: "Boss Loot", ...regTable(bossCols, bossLoot, { pageSize: 500, group: 0 }) },
     { id: "npcs", label: "Creatures", ...regTable(npcCols, npcs) },
-    { id: "quests", label: "Quests", ...regTable(questCols, dquests, { pageSize: 100 }) },
+    { id: "quests", label: "Quests", ...regTable(zoneQuestCols(), dquests, { pageSize: 100 }) },
     { id: "loot", label: "All Loot", ...regTable(lootCols, loot, { pageSize: 200 }) },
   ];
 

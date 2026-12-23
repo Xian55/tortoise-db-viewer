@@ -4,6 +4,7 @@ import { query, queryOne, caps } from "./db.js";
 import * as Q from "./queries.js";
 import { esc, iconImg, tabs, npcLink, itemLink, itemSetLink, questLink, spellLink, factionLink, zoneLink, subzoneLink, factionCol, teamName, teamBadge, teamLabel, resolveSpellText, cooldown } from "./render.js";
 import { many, entityPage, copyBtn, tabLink } from "./entity.js";
+import { rewardCols, withRewards } from "./questcols.js";
 import { RACES, CLASS_MASK, POWER_TYPE, questTeam, raceRestrictions, classRestrictions } from "./constants.js";
 import { ASSETS_BASE, OWN_ITEM_MODELS } from "./config.js";
 import { regTable, mountTables, wireTabs, resolveNpcLocations, lvlRange } from "./main.js";
@@ -93,6 +94,7 @@ const questCols = (loc, side) => [
   { label: "Req Lvl", num: true, cls: "muted", cell: (q) => q.minlevel || "", value: (q) => q.minlevel || 0 },
   { label: "Quest Giver", cls: "muted", cell: (q) => (q.giver_id ? npcLink(q.giver_id, q.giver) : ""), value: (q) => q.giver || "" },
   locationCol(loc, (q) => q.giver_id),
+  ...rewardCols,
 ];
 const PAGE = { pageSize: 50 };
 
@@ -113,7 +115,7 @@ export async function showRace(id) {
   const row = d.info.get(id);
   if (!race || !row) return missing("race");
   document.title = `${race.name} - Race - Tortoise-WoW DB`;
-  const [spells, quests, mounts, items, home] = await Promise.all([query(Q.Q_RACE_SPELLS, [id]), query(Q.Q_RACE_QUESTS, [race.bit]),
+  const [spells, quests, mounts, items, home] = await Promise.all([query(Q.Q_RACE_SPELLS, [id]), withRewards(query(Q.Q_RACE_QUESTS, [race.bit])),
     query(Q.Q_RACE_MOUNTS, [id]), query(Q.Q_RACE_ITEMS, [race.bit]), queryOne(Q.Q_RACE_HOME, [race.home])]);
   const loc = await resolveNpcLocations(quests.map((q) => q.giver_id));
   const mine = CLASSES.filter((c) => d.can(id, c.id)), playable = mine.reduce((m, c) => m | c.bit, 0);
@@ -155,7 +157,7 @@ export async function showClass(id) {
   if (!mine.length) return missing("class");
   document.title = `${cls.name} - Class - Tortoise-WoW DB`;
   const [spells, trainers, sets, items, quests] = await Promise.all([query(Q.Q_CLASS_SPELLS, [id]), query(Q.Q_CLASS_TRAINERS, [id]),
-    query(Q.Q_CLASS_SETS, [cls.bit]), query(Q.Q_CLASS_ITEMS, [cls.bit]), query(Q.Q_CLASS_QUESTS, [cls.bit])]);
+    query(Q.Q_CLASS_SETS, [cls.bit]), query(Q.Q_CLASS_ITEMS, [cls.bit]), withRewards(query(Q.Q_CLASS_QUESTS, [cls.bit]))]);
   const [trainerLoc, questLoc] = await Promise.all([resolveNpcLocations(trainers.map((t) => t.entry)), resolveNpcLocations(quests.map((q) => q.giver_id))]);
   const played = mine.reduce((m, r) => m | r.bit, 0), base = d.can(mine[0].id, id);
   // Only the races that can play the class count: no race gate still means one side for a Paladin.
