@@ -1652,6 +1652,8 @@ changes, then `bun scripts/publish-assets.mjs` to push the new tiles.
   - `entity.test.mjs` checks each kind, at 320px too: a new kind or row goes in there.
 - An item as a bare icon (the quest list's Rewards) is `render.js` `itemIcon()`: tooltip on hover,
   its page on click, border = quality, count in the corner.
+- An item SET in a list is `itemSetLink()`: the rarity most of its pieces have and its helmet's
+  icon, else the next piece's (`queries.js` `SET_LOOK`).
 - **A plain `count` is `countCol()`** (quest items, reagents, kills): the `qtyCol` rule.
 - Item names render via `itemLink(entry, name, quality, icon)` so they get the
   quality color, lazy icon, and hover tooltip. Icons come from the DB join

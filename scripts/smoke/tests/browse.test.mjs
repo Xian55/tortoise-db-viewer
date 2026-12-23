@@ -388,6 +388,32 @@ smoke("browse items one-handed multi", () => testBrowse("items", "&class=2&subcl
 smoke("browse items containers", () => testBrowse("items", "&class=1", "Slots"));
 smoke("browse items bag-slot", () => testBrowse("items", "&slot=18", "Slots"));
 smoke("browse items projectiles", () => testBrowse("items", "&class=6", "Damage"));
+// A set's name has the rarity most of its pieces have and the icon of its helmet, or of the
+// next best piece, in every list of sets. The Highlander's: two rare pieces and one epic.
+async function testSetNames() {
+  const look = async (sel, id) => {
+    const link = await page.waitForSelector(`${sel} a[href="?itemset=${id}"]`, { timeout: T });
+    return await link.evaluate((x) => {
+      const i = x.querySelector(".il-icon");
+      return `${getComputedStyle(x).color} ${(i?.src || i?.getAttribute("aria-label") || "none").split("/").pop().replace(".jpg", "").toLowerCase()}`;
+    });
+  };
+  const epic = "rgb(163, 53, 238)", rare = "rgb(0, 112, 221)";
+  const want = { 523: `${epic} inv_helmet_58`, 468: `${rare} inv_shoulder_01` };
+  const got = {};
+  await nav("?browse=itemsets&q=Dreadnaught");
+  got.list = await look(".browse", 523);
+  await nav("?browse=itemsets&q=The Highlander's Resolve");
+  got.mixed = await look(".browse", 468);
+  const bare = await page.$$eval('.browse a[href^="?itemset="]', (a) => a.filter((x) => !x.querySelector(".il-icon")).length);
+  await nav("?class=1");
+  got.class = await look(".tabpane", 523);
+  await nav("?search=Dreadnaught");
+  got.search = await look(".results", 523);
+  console.log(`set names: ${JSON.stringify(got)} bare=${bare}`);
+  return [got.list, got.class, got.search].every((x) => x === want[523]) && got.mixed === want[468] && !bare;
+}
+smoke("item set names", testSetNames);
 smoke("browse itemsets", () => testBrowse("itemsets", "", "Pieces"));
 smoke("browse-source vendor", () => testBrowseSource("vendor"));
 smoke("browse-source worlddrop", () => testBrowseSource("worlddrop"));

@@ -3,7 +3,7 @@
 // shared sortable table (src/table.js), the same one used everywhere else.
 import { query, caps } from "./db.js";
 import { Q_CRAFTING, Q_FACTIONS, Q_ZONES, Q_BROWSE_SUBZONES, Q_BROWSE_SPELLS, Q_BROWSE_ITEMSETS, Q_BROWSE_OBJECTS, Q_PROFESSION_LEARN, Q_QUEST_REWARDS } from "./queries.js";
-import { itemLink, itemIcon, npcLink, questLink, factionLink, zoneLink, subzoneLink, spellLink, objectLink, sourceTags, moneyHtml, teamBadge, teamLabel, teamName, esc, craftBand, craftSkill, craftSkillCell } from "./render.js";
+import { itemLink, itemIcon, itemSetLink, npcLink, questLink, factionLink, zoneLink, subzoneLink, spellLink, objectLink, sourceTags, moneyHtml, teamBadge, teamLabel, teamName, esc, craftBand, craftSkill, craftSkillCell } from "./render.js";
 import { createTable } from "./table.js";
 import { selbarHtml, updateSelbar, wireSelbar } from "./selbar.js";
 import { loadSets, resolveWeights } from "./weightsets.js";
@@ -834,7 +834,7 @@ async function browseItemsets(p) {
   if (f.q) { const ql = f.q.toLowerCase(); rows = rows.filter((r) => (r.name || "").toLowerCase().includes(ql)); }
   const lvl = (r) => (r.maxlvl ? (r.minlvl === r.maxlvl ? `${r.minlvl}` : `${r.minlvl}-${r.maxlvl}`) : "");
   const cols = [
-    { key: "name", label: "Item Set", cell: (r) => `<a class="ilink" href="?itemset=${r.id}">${esc(r.name)}</a>`, value: (r) => r.name || "" },
+    { key: "name", label: "Item Set", cell: itemSetLink, value: (r) => r.name || "" },
     { key: "class", label: "Class", cls: "muted", cell: (r) => (classRestrictions(r.clsmask) || []).join(", "), value: (r) => (classRestrictions(r.clsmask) || []).join(", ") || "", group: (r) => (classRestrictions(r.clsmask) || ["Any class"]).join(", ") },
     { key: "pieces", label: "Pieces", num: true, cls: "muted", cell: (r) => r.pieces || "", value: (r) => r.pieces || 0 },
     { key: "level", label: "Req Level", num: true, cls: "muted", cell: (r) => lvl(r), value: (r) => r.maxlvl || 0 },

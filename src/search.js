@@ -3,7 +3,7 @@
 // FTS5-backed; dungeons use LIKE over the ~39 maps. All in-memory (no network).
 import { query, caps } from "./db.js";
 import { Q_SEARCH_GOSSIP, Q_SEARCH_VOICE, Q_SEARCH_ITEMS, Q_SEARCH_NPCS, qSearchQuests, Q_SEARCH_SPELLS, Q_SEARCH_DUNGEONS, Q_SEARCH_ZONES, Q_SEARCH_SUBZONES, Q_SEARCH_FACTIONS, Q_SEARCH_ITEMSETS, Q_SEARCH_OBJECTS, Q_ID_ITEM, Q_ID_NPC, Q_ID_QUEST, Q_ID_SPELL, Q_ID_OBJECT } from "./queries.js";
-import { itemLink, npcLink, questLink, spellLink, dungeonLink, zoneLink, subzoneLink, factionLink, objectLink, esc } from "./render.js";
+import { itemLink, itemSetLink, npcLink, questLink, spellLink, dungeonLink, zoneLink, subzoneLink, factionLink, objectLink, esc } from "./render.js";
 
 // FTS5 prefix MATCH: prefix-match each alnum token ("fire bl" -> "fire* bl*").
 export function ftsQuery(term) {
@@ -119,7 +119,7 @@ function rankFlat(res, term, n) {
   for (const q of res.quests) all.push({ type: q._id ? "quest #" + q.entry : "quest", w: 2, name: q.title, tier: tier(q.title, q), html: questLink(q.entry, q.title), href: `?quest=${q.entry}` });
   for (const s of res.spells) all.push({ type: s._id ? "spell #" + s.entry : "spell", w: 3, name: s.name, tier: tier(s.name, s), html: spellLink(s.entry, s.name, s.icon), href: `?spell=${s.entry}` });
   for (const f of res.factions) all.push({ type: "faction", w: 4, name: f.name, tier: tier(f.name), html: factionLink(f.id, f.name), href: `?faction=${f.id}` });
-  for (const s of res.itemsets || []) all.push({ type: "item set", w: 5, name: s.name, tier: tier(s.name), html: `<a class="ilink" href="?itemset=${s.id}">${esc(s.name)}</a>`, href: `?itemset=${s.id}` });
+  for (const s of res.itemsets || []) all.push({ type: "item set", w: 5, name: s.name, tier: tier(s.name), html: itemSetLink(s), href: `?itemset=${s.id}` });
   for (const d of res.dungeons) all.push({ type: "dungeon", w: 6, name: d.name, tier: tier(d.name), html: dungeonLink(d.id, d.name), href: `?dungeon=${d.id}` });
   for (const o of res.objects || []) all.push({ type: o._id ? "object #" + o.entry : "object", w: 7, name: o.name, tier: tier(o.name, o), html: objectLink(o.entry, o.name), href: `?object=${o.entry}` });
   for (const z of res.zones) all.push({ type: "zone", w: 8, name: z.name, tier: tier(z.name), html: zoneLink(z.areaid, z.name), href: `?zone=${z.areaid}` });

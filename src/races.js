@@ -2,7 +2,7 @@
 // The tables behind them are derived by the build, see scripts/lib/races.mjs.
 import { query, queryOne, caps } from "./db.js";
 import * as Q from "./queries.js";
-import { esc, qualityColor, iconImg, tabs, npcLink, itemLink, questLink, spellLink, factionLink, zoneLink, subzoneLink, factionCol, teamName, teamBadge, teamLabel, resolveSpellText, cooldown } from "./render.js";
+import { esc, iconImg, tabs, npcLink, itemLink, itemSetLink, questLink, spellLink, factionLink, zoneLink, subzoneLink, factionCol, teamName, teamBadge, teamLabel, resolveSpellText, cooldown } from "./render.js";
 import { many, entityPage, copyBtn, tabLink } from "./entity.js";
 import { RACES, CLASS_MASK, POWER_TYPE, questTeam, raceRestrictions, classRestrictions } from "./constants.js";
 import { ASSETS_BASE, OWN_ITEM_MODELS } from "./config.js";
@@ -187,7 +187,7 @@ export async function showClass(id) {
         { label: "Level", num: true, cls: "muted", cell: lvlRange, value: (t) => t.level_max || t.level_min || 0 },
         locationCol(trainerLoc, (t) => t.entry)], trainers, PAGE) },
       { id: "sets", label: "Item sets", ...regTable([
-        { label: "Set", cell: (s) => `<a class="nav" style="color:${qualityColor(s.quality)}" href="?itemset=${s.id}">${esc(s.name)}</a>`, value: (s) => s.name },
+        { label: "Set", cell: itemSetLink, value: (s) => s.name },
         { label: "Pieces", num: true, cls: "muted", cell: (s) => s.pieces, value: (s) => s.pieces },
         { label: "iLvl", num: true, cls: "muted", cell: (s) => (s.ilvl_min === s.ilvl_max ? s.ilvl_max : `${s.ilvl_min}-${s.ilvl_max}`), value: (s) => s.ilvl_max },
         { label: "Req", num: true, cls: "muted", cell: (s) => s.reqlvl || "", value: (s) => s.reqlvl || 0 }], sets, PAGE) },
