@@ -469,26 +469,29 @@ async function testViewControls() {
 
 smoke("dressing room opens still, rotates on demand, screenshots both ways", () => testViewControls());
 
-// A locked slot is one the dice must leave alone. Rolling several times is the test that
-// matters: exclusion is by INVENTORY TYPE (a one-hander is inv 13 or 21), so missing one
-// of a slot's types lets the dice through anyway.
+// A locked slot is one the dice must leave alone. Everything is locked but the gloves, so
+// each roll has exactly one slot it may touch: a dice that ignored the locks would have to
+// land on it by luck, twice. (Exclusion is by INVENTORY TYPE -- a one-hander is inv 13 or
+// 21 -- so one type missed for one slot is the likely way to break it.) Gloves because the roll is a RANDOM real item and they are
+// painted onto the body: a few dozen helms, shoulders and weapons name a model or texture
+// the client never shipped, and rolling over every slot met one in ~2% of runs -- a 404,
+// and a deploy failed by chance.
 async function testLocks() {
   await nav("?dressing&race=1&sex=f&hair=1&chest=17581");
   await page.waitForFunction(() => window.__mv && window.__mv().triangles > 0, { timeout: T });
-  await page.click('.dress-slot[data-slot="chest"] .dress-lock');
-  const pressed = await page.$eval('.dress-slot[data-slot="chest"] .dress-lock', (e) => e.getAttribute("aria-pressed"));
-  // Each roll re-equips, which rebuilds the viewer -- so wait for that rather than for a
-  // guessed 700ms, six times over. This one loop was 4.2s of the suite's wall floor.
-  for (let i = 0; i < 6; i++) await afterRemount(() => page.click("#dress-item"));
-  const after = await page.evaluate(() => {
+  const slots = await page.$$eval(".dress-slot[data-slot]", (e) => e.map((x) => x.dataset.slot));
+  for (const s of slots.filter((s) => s !== "hands")) await page.click(`.dress-slot[data-slot="${s}"] .dress-lock`);
+  const open = await page.$$eval(".dress-slot[data-slot]", (e) => e
+    .filter((x) => x.querySelector(".dress-lock").getAttribute("aria-pressed") !== "true").map((x) => x.dataset.slot));
+  for (let i = 0; i < 2; i++) await afterRemount(() => page.click("#dress-item"));
+  const worn = await page.evaluate((slots) => {
     const q = new URLSearchParams(location.search);
-    const skip = ["dressing", "race", "sex", "skin", "face", "hair", "hcolor", "facial"];
-    return { chest: q.get("chest"), rolled: [...q.keys()].filter((k) => !skip.includes(k)) };
-  });
-  console.log(`locks: pressed=${pressed} chest=${after.chest} rolled=[${after.rolled}]`);
-  return pressed === "true" && after.chest === "17581" && after.rolled.length > 2;
+    return Object.fromEntries(slots.filter((s) => q.has(s)).map((s) => [s, q.get(s)]));
+  }, slots);
+  console.log(`locks: ${slots.length} slots, open=[${open}] worn=${JSON.stringify(worn)}`);
+  return slots.length > 10 && open.join() === "hands" && Object.keys(worn).sort().join() === "chest,hands"
+    && worn.chest === "17581";
 }
-
 smoke("dressing room dice skips a locked slot", () => testLocks());
 
 // Fullscreen must give the pane back exactly as it found it. three.js writes the size

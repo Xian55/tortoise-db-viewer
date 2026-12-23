@@ -41,14 +41,10 @@ jobs:
         with:
           bun-version: latest
 
-      # `bun install` went from 2s to 40-80s on the runners around 2026-11-09 with nothing
-      # changed here. It is ~0s when node_modules is already in place, so keep it there.
-      - uses: actions/cache@v6
-        with:
-          path: node_modules
-          key: nm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'package.json') }}
-
-      - run: bun install
+      # --ignore-scripts: the install script of better-sqlite3 (Node's SQLite; Bun has its
+      # own) began compiling from C source on the runners around 2026-11-09. That was
+      # 40-80s of a <1s install.
+      - run: bun install --ignore-scripts
 
       # Pull the CURRENTLY-deployed dev DB + changelog from R2 *before* we overwrite
       # them, so build-changelog can diff new-vs-previous. Both are optional (first
