@@ -1020,7 +1020,7 @@ function addSizeButtons(map, el, resized) {
     return (on, [icon, title]) => { a.innerHTML = icon; a.title = title; a.setAttribute("aria-label", title); a.setAttribute("aria-pressed", String(on)); };
   };
 
-  const page = el.closest(".ent-view, .guide-body");
+  const page = el.closest(".ent-beside")?.parentElement || el.closest(".guide-body");   // a quest's map is under the facts: full width already
   if (page) {
     const paint = (on) => show(on, on ? [WIDE_OFF, "Back to normal width"] : [WIDE_ON, "Full width"]);
     const show = button("wm-wide", (a) => {

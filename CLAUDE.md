@@ -78,7 +78,7 @@ public/icons/custom-atlas.{webp,json} the shippable atlas (render.js draws sprit
   click-nav use a throttled nearest-visible-sprite hit-test (no per-marker DOM).
   The previous overlay is `destroy()`ed on re-init to free its WebGL context.
   - **Every map has a full screen button, and a full width one where it shares its row**
-    (`addSizeButtons`: entity pages, guides). Full width adds `stacked` to the page; the choice
+    (`addSizeButtons`: a map in `.ent-beside`, guides). Full width adds `stacked` to the page; the choice
     is remembered (`tw-map-wide`) and `entityPage()` draws the next page that way at once. A
     guide forgets it, since its map follows the steps down the page.
   - The pane hears of a new size from ONE `ResizeObserver` (hence `trackResize: false`), which

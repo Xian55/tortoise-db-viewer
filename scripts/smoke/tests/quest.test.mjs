@@ -284,6 +284,16 @@ async function testQuestOrigin(customQuestId) {
   return rows > 0 && origin === "tw" && twTags > 0 && badge === "Turtle WoW";
 }
 
+// The map sits under the facts at full width already: full screen is its only size button.
+async function testQuestMapButtons(id) {
+  await nav(`?quest=${id}`);
+  await page.waitForSelector("#zonemap .wm-full", { timeout: T });
+  const r = await page.evaluate(() => ({ wide: !!document.querySelector("#zonemap .wm-wide"),
+    map: document.querySelector("#zonemap").clientWidth, page: document.querySelector(".ent-view").clientWidth }));
+  console.log(`quest-map-buttons ${id}: ${JSON.stringify(r)}`);
+  return !r.wide && r.map > r.page - 40;
+}
+
 smoke("quest 14 Militia", () => testQuest(14, "Militia"));
 smoke("quest objectives-embed 60141", () => testQuestObjectivesEmbed(60141));
 smoke("quest video-link 14", () => testQuestVideoLink(14));
@@ -305,6 +315,7 @@ smoke("quest kill-location 41189", () => testQuestKillLocation(41189));
 // because the box lookup misfiled Elwynn-border Prowlers and bears there.
 smoke("quest map 12/22", () => testQuestMap(12, 22));
 smoke("quest map-bounds 22", () => testQuestMapBounds(22));
+smoke("quest map-buttons 783", () => testQuestMapButtons(783));
 smoke("quest object-link 42087", () => testQuestObjectLink(42087));
 smoke("quest rep-link 14", () => testQuestRepLink(14));
 smoke("quest origin 41189", () => testQuestOrigin(41189));
