@@ -394,6 +394,9 @@ never name an interior: the same rock is four different places.
 
 ### NPC stats + abilities
 
+**Role bits (`npc_flags`) are per expansion** (`constants.js` `NPC_FLAG`): TBC renumbered them, so 128 is
+an innkeeper in 1.12 and a vendor in TBC. Never write such a bit into a page or a map.
+
 The NPC page's **Stats** tab and **Abilities** tab (wowhead-style) come from
 `creature_template` columns the build used to drop, plus one derived table.
 
