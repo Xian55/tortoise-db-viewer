@@ -5,7 +5,7 @@ import { qualityColor, renderTooltip, tabs, itemLink, itemSetLink, npcLink, dung
 import { createTable } from "./table.js";
 import { rewardCols, withRewards } from "./questcols.js";
 import { entityPage, factCard, copyBtn, tabLink, many } from "./entity.js";
-import { CREATURE_TYPE, CREATURE_RANK, PROFESSION_LABEL, QUEST_TYPE, REP_STANDING, REP_TO_STANDING, REP_EXALTED, repStandingReached, CONTINENT, GAMEOBJECT_TYPE, INV_TYPE, QUALITY, ITEM_CLASS, questZoneLabel, classRestrictions, setClassMask, raceRestrictions, questTeam, npcRoles, DMG_SCHOOL, RESISTANCES, SPELL_SCHOOL, POWER_TYPE, SPELL_DISPEL, SPELL_MECHANIC, SPELL_EFFECT, SPELL_AURA, SPELL_FLAGS, GEAR_STAT_LABEL, GEAR_CRITERIA, MAX_SKILL, skinningReq } from "./constants.js";
+import { CREATURE_TYPE, CREATURE_RANK, PROFESSION_LABEL, QUEST_TYPE, REP_STANDING, REP_TO_STANDING, REP_EXALTED, repStandingReached, CONTINENT, GAMEOBJECT_TYPE, INV_TYPE, QUALITY, ITEM_CLASS, itemSubtype, questZoneLabel, classRestrictions, setClassMask, raceRestrictions, questTeam, npcRoles, DMG_SCHOOL, RESISTANCES, SPELL_SCHOOL, POWER_TYPE, SPELL_DISPEL, SPELL_MECHANIC, SPELL_EFFECT, SPELL_AURA, SPELL_FLAGS, GEAR_STAT_LABEL, GEAR_CRITERIA, MAX_SKILL, skinningReq } from "./constants.js";
 import { showBrowse } from "./browse.js";
 import { selbarHtml, updateSelbar, wireSelbar } from "./selbar.js";
 import { showCharacters, showCharacter, showSharedLoadout } from "./character.js";
@@ -1253,11 +1253,14 @@ async function showItem(id) {
   // something to say. What the tooltip already states (slot, level, price) is not repeated.
   const qual = QUALITY[it.quality];
   const clsName = ITEM_CLASS[it.class];
+  // the tooltip already names a weapon's or an armor piece's subtype
+  const subName = it.class === 2 || it.class === 4 ? "" : itemSubtype(it);
   const facts = factCard([
     // quality + item class, each a link into the item browser filtered by it
     ["Type", [
       qual && `<a class="nav item-qual" style="color:${qual.color}" href="?browse=items&quality=${it.quality}">${esc(qual.name)}</a>`,
       clsName && `<a class="nav" href="?browse=items&class=${it.class}">${esc(clsName)}</a>`,
+      subName && subName !== clsName && `<span class="muted">›</span> <a class="nav" href="?browse=items&class=${it.class}&${it.kind ? `kind=${it.kind}` : `subclass=${it.subclass}`}">${esc(subName)}</a>`,
     ].filter(Boolean).join(" "), "item-classline"],
     ["Item level", it.item_level || ""],
     ["Item ID", it.entry + copyBtn(it.entry, "item ID")],

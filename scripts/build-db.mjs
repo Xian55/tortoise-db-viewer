@@ -18,6 +18,7 @@ import { buildCmangosStaging } from "./lib/cmangos-adapter.mjs";
 import { bakeSpellText } from "./lib/spelltext.mjs";
 import { questXp } from "./lib/questxp.mjs";
 import { deriveRaces } from "./lib/races.mjs";
+import { itemKinds } from "./lib/itemkind.mjs";
 import { questTeam } from "../src/constants.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -2381,7 +2382,7 @@ console.log("Deriving item_sources...");
   // for (258 of them on TBC, all quality 6). Anchored to the start so a real item
   // couldn't match, and paired with the "#<n> - " shape the generator always emits.
   const JUNK = [/^zz/i, /^OLD\b/, /\(OLD\)/, /\bdeprecated\b/i, /^monster\s*-/i,
-    /\[ph\]/i, /\[dep\]/i, /\bunused\b/i, /\btest\b/i, /^unk item\s*#?\d/i];
+    /\[ph\]/i, /\[dep\]/i, /\bunused\b/i, /\btest\b/i, /^unk item\s*#?\d/i, /^QA[A-Z]/];
   const insU = db.prepare(`INSERT INTO item_sources VALUES (?, 'unobtainable')`);
   let nu = 0;
   db.transaction(() => {
@@ -3337,6 +3338,16 @@ db.exec(`ALTER TABLE items ADD COLUMN buyable INTEGER NOT NULL DEFAULT 0`);
 db.exec(`UPDATE items SET buyable = 1 WHERE buy_price > 0 AND entry IN (
   SELECT item FROM npc_vendor UNION SELECT item FROM npc_vendor_template)`);
 console.log(`  buyable items: ${db.prepare("SELECT COUNT(*) n FROM items WHERE buyable=1").get().n}`);
+
+// What kind of consumable / trade good / miscellaneous item (Potion, Herb, Toy...): those
+// classes have no usable subclass. See scripts/lib/itemkind.mjs.
+db.exec(`ALTER TABLE items ADD COLUMN kind TEXT`);
+{
+  const set = db.prepare(`UPDATE items SET kind = ? WHERE entry = ?`);
+  const kinds = itemKinds(db, { native: EXPANSION !== "vanilla" });
+  db.transaction(() => { for (const [entry, kind] of kinds) set.run(kind, entry); })();
+  console.log(`  item kinds: ${kinds.size} (${[...kinds.values()].filter((k) => k === "other").length} other)`);
+}
 
 // Quest-reward faction lock (0 none, 1 Alliance, 2 Horde). An item is faction-
 // locked when EVERY quest that rewards/offers it is one side's, none neutral --

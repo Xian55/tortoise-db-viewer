@@ -35,6 +35,36 @@ export const ARMOR_SUBCLASS = {
   6: "Shield", 7: "Libram", 8: "Idol", 9: "Totem", 10: "Sigil",
 };
 
+// The other classes with a subclass of their own. 8 and 9 of the containers are Turtle's.
+export const CONTAINER_SUBCLASS = {
+  0: "Bag", 1: "Soul Bag", 2: "Herb Bag", 3: "Enchanting Bag", 4: "Engineering Bag", 5: "Gem Bag",
+  6: "Mining Bag", 7: "Leatherworking Bag", 8: "Cooking Bag", 9: "Fishing Bag",
+};
+export const ITEM_SUBCLASS = {
+  1: CONTAINER_SUBCLASS, 2: WEAPON_SUBCLASS, 4: ARMOR_SUBCLASS,
+  3: { 0: "Red", 1: "Blue", 2: "Yellow", 3: "Purple", 4: "Green", 5: "Orange", 6: "Meta", 7: "Simple", 8: "Prismatic" },
+  6: { 2: "Arrow", 3: "Bullet" },
+  9: { 0: "Book", 1: "Leatherworking", 2: "Tailoring", 3: "Engineering", 4: "Blacksmithing", 5: "Cooking",
+    6: "Alchemy", 7: "First Aid", 8: "Enchanting", 9: "Fishing", 10: "Jewelcrafting" },
+  11: { 2: "Quiver", 3: "Ammo Pouch" },
+};
+
+// Consumables, trade goods and miscellaneous items have no usable subclass, so the build
+// works out a kind for them (items.kind, scripts/lib/itemkind.mjs). In menu order.
+export const ITEM_KIND = {
+  potion: "Potion", elixir: "Elixir", flask: "Flask", food: "Food & Drink", bandage: "Bandage",
+  restore: "Healing & Mana", scroll: "Scroll", poison: "Poison",
+  cloth: "Cloth", leather: "Leather", metal: "Metal & Stone", gem: "Gem", herb: "Herb", meat: "Cooking",
+  elemental: "Elemental", enchanting: "Enchanting", jewel: "Jewelcrafting", parts: "Parts",
+  explosives: "Explosives", devices: "Devices", enhancement: "Item Enhancement", supplies: "Vendor Supplies",
+  mount: "Mount", pet: "Companion Pet", toy: "Toy", cosmetic: "Cosmetic", firework: "Firework", holiday: "Holiday",
+  book: "Recipe & Spell Book", openable: "Openable", queststart: "Starts a Quest", turnin: "Quest Turn-in",
+  material: "Crafting Material", reagent: "Reagent", readable: "Book & Letter", junk: "Junk", other: "Other",
+};
+export const KIND_CLASSES = new Set([0, 7, 15]);
+/** "Potion", "Herb Bag", "Two-Handed Sword"...; "" where the class has no parts. */
+export const itemSubtype = (it) => ITEM_KIND[it.kind] || ITEM_SUBCLASS[it.class]?.[it.subclass] || "";
+
 // inventory_type -> equip slot label
 export const INV_TYPE = {
   1: "Head", 2: "Neck", 3: "Shoulder", 4: "Shirt", 5: "Chest", 6: "Waist", 7: "Legs",

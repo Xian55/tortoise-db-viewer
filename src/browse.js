@@ -8,8 +8,9 @@ import { createTable } from "./table.js";
 import { rewardCols, withRewards } from "./questcols.js";
 import { selbarHtml, updateSelbar, wireSelbar } from "./selbar.js";
 import { loadSets, resolveWeights } from "./weightsets.js";
+import { EXPANSION } from "./config.js";
 import {
-  ITEM_CLASS, WEAPON_SUBCLASS, ARMOR_SUBCLASS, INV_TYPE, QUALITY,
+  ITEM_CLASS, ITEM_SUBCLASS, ITEM_KIND, KIND_CLASSES, itemSubtype, INV_TYPE, QUALITY,
   CREATURE_TYPE, CREATURE_RANK, GEAR_CRITERIA, GEAR_STAT_LABEL, ITEM_SOURCE,
   BONDING, CLASS_MASK, classRestrictions, PROFESSION, PROFESSION_LABEL, RACE_ALLIANCE_ALL, RACE_HORDE_ALL, questTeam,
   QUEST_TYPE, CONTINENT, SPELL_SCHOOL, SPELL_CATEGORIES, GAMEOBJECT_TYPE, questZoneLabel,
@@ -19,9 +20,9 @@ import {
 const PAGE = 100;
 const lvlRange = (r) => (r.level_max && r.level_max !== r.level_min ? `${r.level_min}-${r.level_max}` : (r.level_min || ""));
 // item classes with no real items -- hidden from the browse Class dropdown (the
-// ITEM_CLASS map itself is kept intact for labelling). Gem/Generic/Permanent are
-// empty; Money has a single row not worth a menu entry.
-const EMPTY_ITEM_CLASSES = new Set(["3", "8", "10", "14"]);
+// ITEM_CLASS map itself is kept intact for labelling). Generic/Permanent are empty, Money
+// has a single row not worth a menu entry, and gems only came with TBC.
+const EMPTY_ITEM_CLASSES = new Set(["8", "10", "14", ...(EXPANSION === "tbc" ? [] : ["3"])]);
 
 const dpsVal = (r) => (r.delay > 0 && (r.dmg_min1 || r.dmg_max1) ? ((r.dmg_min1 + r.dmg_max1) / 2) / (r.delay / 1000) : 0);
 // Effective "available level": the item's own equip requirement, or -- for a
@@ -64,8 +65,7 @@ function factionSide(r) {
 }
 // Turtle-custom badge for finder rows (items/NPCs). r.custom is the build-db flag.
 const twTag = (r) => r.custom ? ' <span class="tagx tw-tag" title="Added by Turtle WoW (not in vanilla 1.12)">TW</span>' : "";
-// armor subtype (Cloth/Leather/Mail/Plate) or weapon type (Sword/Axe/...) label.
-const itemSubtype = (r) => r.is_mount ? "Mount" : (r.class === 2 ? WEAPON_SUBCLASS[r.subclass] : r.class === 4 ? ARMOR_SUBCLASS[r.subclass] : "") || "";
+const typeLabel = (r) => (r.is_mount ? "Mount" : itemSubtype(r));
 // short bind tag for the column (full text via title); mirrors BONDING keys.
 const BIND_SHORT = { 1: "BoP", 2: "BoE", 3: "BoU", 4: "Quest" };
 
@@ -81,7 +81,7 @@ const ALLCOL = {
   questlvl: { key: "questlvl", label: "Quest Lvl", num: true, cls: "muted", cell: (r) => r.quest_min_level || "", value: (r) => r.quest_min_level || 0 },
   sell: { key: "sell", label: "Sell", num: true, cls: "muted", cell: (r) => (r.sell_price ? moneyHtml(r.sell_price) : ""), value: (r) => r.sell_price || 0 },
   bind: { key: "bind", label: "Bind", cls: "muted", cell: (r) => (BIND_SHORT[r.bonding] ? `<span title="${esc(BONDING[r.bonding])}">${BIND_SHORT[r.bonding]}</span>` : ""), value: (r) => r.bonding || 0 },
-  type: { key: "type", label: "Type", cls: "muted", cell: (r) => esc(itemSubtype(r)), value: (r) => itemSubtype(r) },
+  type: { key: "type", label: "Type", cls: "muted", hideUniform: true, cell: (r) => esc(typeLabel(r)), value: typeLabel },
   // Mount model: the summoned creature's display_id, rendered as the model-link
   // hover span (initHovercards' global [data-display] listener shows the 3D preview).
   model: { key: "model", label: "Model", cls: "muted", value: (r) => r.mount_display || 0,
@@ -96,10 +96,11 @@ function defaultColKeys(cls, subclass, slot) {
   if (cls === "2" && subclass === "20") return ["fishing", "ilvl", "req", "source"];
   if (cls === "2") return ["dps", "speed", "ilvl", "req", "source"];
   if (cls === "4") return ["armor", "ilvl", "req", "slot", "source"];
-  if (cls === "6") return ["ammo", "ilvl", "req", "source"];
+  if (cls === "6") return ["ammo", "ilvl", "req", "type", "source"];
   if (cls === "9") return ["prof", "req", "source"];
   // containers/quivers (by class or a bag-slot filter) -> show the bag capacity
-  if (cls === "1" || cls === "11" || (slot || "").split(",").includes("18")) return ["slots", "ilvl", "req", "source"];
+  if (cls === "1" || cls === "11" || (slot || "").split(",").includes("18")) return ["slots", "ilvl", "req", "type", "source"];
+  if (cls === "3" || KIND_CLASSES.has(+(cls || NaN))) return ["ilvl", "req", "slot", "type", "source"];
   // generic mixed view: no bag-slots column (meaningless for gear/consumables)
   return ["ilvl", "req", "slot", "source"];
 }
@@ -124,9 +125,10 @@ const COL_GROUPS = [
 // Build the item columns from the selected keys: Name always first, the stat
 // columns (statCols) right after it, then the rest in CANON_ORDER. hideProf drops
 // the Profession column when a single-profession filter makes it uniform.
-function buildItemCols(selectedKeys, statCols, hideProf) {
+// A Type picked by hand stays, also where every row has the same one.
+function buildItemCols(selectedKeys, statCols, hideProf, picked) {
   const keys = hideProf ? selectedKeys.filter((k) => k !== "prof") : selectedKeys;
-  const ordered = CANON_ORDER.filter((k) => keys.includes(k) && ALLCOL[k]).map((k) => ALLCOL[k]);
+  const ordered = CANON_ORDER.filter((k) => keys.includes(k) && ALLCOL[k]).map((k) => (picked && k === "type" ? { ...ALLCOL[k], hideUniform: false } : ALLCOL[k]));
   return [ALLCOL.name, ...statCols, ...ordered];
 }
 
@@ -260,7 +262,7 @@ function multiField(name, label, entries, csv, raw) {
 
 async function browseItems(p) {
   const f = {
-    q: p.get("q") || "", class: p.get("class") || "", subclass: p.get("subclass") || "",
+    q: p.get("q") || "", class: p.get("class") || "", subclass: p.get("subclass") || "", kind: p.get("kind") || "",
     quality: p.get("quality") || "", slot: p.get("slot") || "",
     minrl: p.get("minrl") || "", maxrl: p.get("maxrl") || "",
     minil: p.get("minil") || "", maxil: p.get("maxil") || "",
@@ -270,7 +272,7 @@ async function browseItems(p) {
     mount: p.get("mount") || "", food: p.get("food") || "",
     suffix: p.get("suffix") || "",
   };
-  const hasSuffix = (await caps()).rollsSuffix;
+  const { rollsSuffix: hasSuffix, itemKind: hasKind } = await caps();
   const criteria = parseCriteria(p.get("stats"));
   const weights = parseWeights(p.get("weights"));
   const presetId = p.get("preset") || "";
@@ -294,6 +296,9 @@ async function browseItems(p) {
   if (f.q) add("i.name LIKE ?", `%${f.q}%`);
   if (f.class !== "") add("i.class = ?", +f.class);
   addIn("i.subclass", f.subclass); // CSV: nav groups select several (e.g. One-Handed = 0,4,7,13,15)
+  // the worked-out kind of the classes without a real subclass. OPTIONAL SCHEMA, as below.
+  const kinds = hasKind ? f.kind.split(",").filter((k) => ITEM_KIND[k]) : [];
+  if (kinds.length) { where.push(`i.kind IN (${kinds.map(() => "?").join(",")})`); binds.push(...kinds); }
   addIn("i.quality", f.quality);
   addIn("i.inventory_type", f.slot);
   if (f.minrl !== "") add("i.required_level >= ?", +f.minrl);
@@ -368,7 +373,7 @@ async function browseItems(p) {
   const rows = await query(
     `SELECT i.entry, i.name, i.quality, i.class, i.subclass, i.inventory_type, i.item_level, i.required_level, i.display_id,
             i.required_skill, i.dmg_min1, i.dmg_max1, i.delay, i.armor, i.container_slots, i.bonding, i.stackable,
-            i.quest_faction, i.quest_min_level, i.allowable_race, i.sell_price, i.custom, i.is_mount, di.icon${statSel2}${fishingSel},
+            i.quest_faction, i.quest_min_level, i.allowable_race, i.sell_price, i.custom, i.is_mount${hasKind ? ", i.kind" : ""}, di.icon${statSel2}${fishingSel},
             mc.display_id AS mount_display, i.sources
      FROM items i LEFT JOIN item_display_info di ON di.ID = i.display_id
           LEFT JOIN item_mount im ON im.item = i.entry
@@ -395,7 +400,13 @@ async function browseItems(p) {
     value: (r) => r[`stat_${key}`] ?? 0,
   }));
 
-  const subMap = f.class === "2" ? WEAPON_SUBCLASS : f.class === "4" ? ARMOR_SUBCLASS : null;
+  // The Subtype filter: a real subclass, or the kind where the class has none. Only what
+  // this dataset has items of is offered.
+  const subField = KIND_CLASSES.has(+(f.class || NaN)) ? (hasKind ? "kind" : null) : ITEM_SUBCLASS[f.class] ? "subclass" : null;
+  const subMap = subField === "kind" ? ITEM_KIND : ITEM_SUBCLASS[f.class];
+  const present = new Set(subField ? (await query(`SELECT DISTINCT ${subField} AS v FROM items WHERE class = ? AND hidden = 0
+    AND entry NOT IN (SELECT item FROM item_sources WHERE source = 'unobtainable')`, [+f.class])).map((r) => String(r.v)) : []);
+  const subOptions = subField ? Object.entries(subMap).filter(([k]) => present.has(k) || f[subField].split(",").includes(k)) : [];
   const critRows = criteria.length ? criteria.map(critRow).join("") : critRow(null);
   const matchSel = `<select data-f="match" class="crit-match" aria-label="How to combine criteria" title="How to combine the criteria below">
     <option value="all"${critMatch === "all" ? " selected" : ""}>Match all</option>
@@ -427,7 +438,7 @@ async function browseItems(p) {
   const chip = (labelHtml, rm) => chips.push(`<span class="chip">${labelHtml}<button type="button" class="chip-x" ${rm} aria-label="Remove">×</button></span>`);
   if (f.q) chip(`Name <b>${esc(f.q)}</b>`, `data-rf="q"`);
   if (f.class !== "") chip(`<b>${esc(ITEM_CLASS[f.class] || f.class)}</b>`, `data-rf="class"`);
-  for (const v of CSV(f.subclass)) if (subMap && subMap[v]) chip(`<b>${esc(subMap[v])}</b>`, `data-rf="subclass" data-rv="${v}"`);
+  if (subField) for (const v of CSV(f[subField])) if (subMap[v]) chip(`<b>${esc(subMap[v])}</b>`, `data-rf="${subField}" data-rv="${v}"`);
   for (const v of CSV(f.quality)) if (QUALITY[v]) chip(`<b style="color:${QUALITY[v].color}">${esc(QUALITY[v].name)}</b>`, `data-rf="quality" data-rv="${v}"`);
   for (const v of CSV(f.slot)) if (INV_TYPE[v]) chip(`Slot <b>${esc(INV_TYPE[v])}</b>`, `data-rf="slot" data-rv="${v}"`);
   for (const v of CSV(f.source)) if (SRC[v]) chip(`Source <b>${esc(SRC[v])}</b>`, `data-rf="source" data-rv="${v}"`);
@@ -483,7 +494,7 @@ async function browseItems(p) {
       <div class="filters">
         ${textField("q", "Name", f.q)}
         ${selectField("class", "Class", options(Object.entries(ITEM_CLASS).filter(([k]) => !EMPTY_ITEM_CLASSES.has(k)), f.class, "Any class"))}
-        ${subMap ? multiField("subclass", "Subtype", Object.entries(subMap), f.subclass) : ""}
+        ${subOptions.length > 1 ? multiField(subField, "Subtype", subOptions, f[subField]) : ""}
         ${multiField("quality", "Quality", QUALITY.map((q, i) => [i, `<span style="color:${q.color}">${esc(q.name)}</span>`]), f.quality, true)}
         ${multiField("slot", "Slot", Object.entries(INV_TYPE), f.slot)}
         ${multiField("source", "Source", ITEM_SOURCE, f.source)}
@@ -495,7 +506,7 @@ async function browseItems(p) {
   // Display value columns = the chosen set plus any weighted value-col (dps/armor);
   // the Columns chooser itself still reflects only the user's selectedKeys.
   const displayKeys = weightValCols.length ? [...new Set([...selectedKeys, ...weightValCols])] : selectedKeys;
-  const cols = buildItemCols(displayKeys, statCols, f.prof !== "");
+  const cols = buildItemCols(displayKeys, statCols, f.prof !== "", chosen.length > 0);
   if (scoreCol) cols.splice(1, 0, scoreCol); // Score sits right after Name
   return { rows, cols, filters, noun: "items" };
 }
@@ -958,7 +969,7 @@ export async function showBrowse(kind, navigate) {
       const np = collect();
       // class change resets subtype AND columns -> the new class re-derives its
       // adaptive default columns (a weapon's DPS/Speed shouldn't linger on armor).
-      if (el.dataset.f === "class") { np.delete("subclass"); np.delete("cols"); }
+      if (el.dataset.f === "class") { np.delete("subclass"); np.delete("kind"); np.delete("cols"); }
       // quest Type change resets Zone: the Zone dropdown is scoped to the type, so
       // a leftover zone would apply an option no longer offered (stale 0-result view).
       if (isQuests && el.dataset.f === "type") np.delete("zone");
@@ -1055,7 +1066,7 @@ export async function showBrowse(kind, navigate) {
         const vals = (np.get(d.rf) || "").split(",").filter((v) => v && v !== d.rv);
         if (vals.length) np.set(d.rf, vals.join(",")); else np.delete(d.rf);
       } else np.delete(d.rf);
-      if (d.rf === "class") { np.delete("subclass"); np.delete("cols"); } // class change resets both
+      if (d.rf === "class") { np.delete("subclass"); np.delete("kind"); np.delete("cols"); } // class change resets both
     } else if (d.rcrit) {
       const keep = (np.get("stats") || "").split("|").filter((s) => s && s !== d.rcrit);
       if (keep.length) np.set("stats", keep.join("|")); else np.delete("stats");
