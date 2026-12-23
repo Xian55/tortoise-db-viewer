@@ -51,6 +51,15 @@ async function testQuestGiverPrune() {
   return fpClean && realHas;
 }
 
+// The role bits are 1.12's on this dataset, not TBC's: an innkeeper used to read "Vendor".
+async function testRoles(id, want) {
+  await nav(`?npc=${id}`);
+  await page.waitForSelector(".npc-head h1", { timeout: T });
+  const got = await page.$$eval(".npc-roles .tagx", (e) => e.map((x) => x.textContent.trim()));
+  console.log(`npc-roles ${id}: ${got.join(", ")}`);
+  return want.every((r) => got.includes(r));
+}
+
 // A single-profession trainer hides the redundant Profession column (every row
 // the same skill). NPC 5038 is an Enchanting trainer.
 async function testTrainerCols(id) {
@@ -351,6 +360,9 @@ async function testSkinGearFilter(minRows, wantItem) {
 
 smoke("npc facts 3586 with a map", () => testNpcFacts(3586, ["Type", "Level", "NPC ID", "Model ID", "Faction", "Location"], true));
 smoke("npc facts 11502 without a map", () => testNpcFacts(11502, ["Type", "Level", "NPC ID", "Model ID", "Faction"], false));
+smoke("npc roles 1247 innkeeper", () => testRoles(1247, ["Innkeeper", "Vendor"]));
+smoke("npc roles 352 flight master", () => testRoles(352, ["Flight Master"]));
+smoke("npc roles 1249 vendor", () => testRoles(1249, ["Vendor"]));
 smoke("npc-load 15379 perf", () => testNpcLoad(15379, 400));
 // Outlier headline above the Stats table (context.js outlierLine): the one stat that
 // makes this creature unusual, in words. Gor'tesh (9176) hits for ~3x the median

@@ -352,15 +352,19 @@ export const CREATURE_RANK = {
   1: "Elite", 2: "Rare Elite", 3: "World Boss", 4: "Rare",
 };
 
-// npc_flags bits -> role label
-export const NPC_FLAGS = [
-  [2, "Quest Giver"], [16, "Trainer"], [128, "Vendor"], [4096, "Repair"],
-  [8192, "Flight Master"], [65536, "Banker"], [131072, "Innkeeper"], [4194304, "Auctioneer"],
-];
+// npc_flags bits. TBC renumbered nearly all of them, so the same bit means different things:
+// 128 is an innkeeper in 1.12 and a vendor in TBC.
+export const NPC_FLAG = EXPANSION === "tbc"
+  ? { quest: 2, trainer: 16, vendor: 128, repair: 4096, flight: 8192, inn: 65536, bank: 131072, auction: 2097152, stable: 4194304 }
+  : { quest: 2, trainer: 16, vendor: 4, repair: 16384, flight: 8, inn: 128, bank: 256, auction: 4096, stable: 8192 };
+const NPC_ROLE = {
+  quest: "Quest Giver", trainer: "Trainer", vendor: "Vendor", repair: "Repair", flight: "Flight Master",
+  inn: "Innkeeper", bank: "Banker", auction: "Auctioneer", stable: "Stable Master",
+};
 
 export function npcRoles(flags) {
   if (!flags) return [];
-  return NPC_FLAGS.filter(([bit]) => flags & bit).map(([, name]) => name);
+  return Object.keys(NPC_ROLE).filter((k) => flags & NPC_FLAG[k]).map((k) => NPC_ROLE[k]);
 }
 
 export function classRestrictions(mask) {

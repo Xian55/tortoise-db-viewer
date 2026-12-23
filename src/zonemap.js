@@ -9,7 +9,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import * as PIXI from "pixi.js";
 import "leaflet-pixi-overlay";
-import { GAMEOBJECT_TYPE } from "./constants.js";
+import { GAMEOBJECT_TYPE, NPC_FLAG as FLAG } from "./constants.js";
 import { iconMarker, getIconAtlas } from "./render.js";
 import { ASSETS_BASE } from "./config.js";
 import { WIDE_MAP } from "./entity.js";
@@ -78,7 +78,6 @@ const cdnIconOf = (o) => {
   return atlas && atlas.icons[b.toLowerCase()] != null ? null : b;
 };
 
-const FLAG = { vendor: 128, repair: 4096, trainer: 16, flight: 8192, inn: 131072, bank: 65536 };
 function npcRolesFor(s) {
   const r = [];
   if (s.questgiver || (s.npc_flags & 2)) r.push("quest");
