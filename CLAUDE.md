@@ -1650,7 +1650,9 @@ changes, then `bun scripts/publish-assets.mjs` to push the new tiles.
     kind with no preview page (`PLAIN_SHARE`) shares its plain address. Icons on action buttons
     come from `render.js` `uiIcon`, not emoji.
   - `entity.test.mjs` checks each kind, at 320px too: a new kind or row goes in there.
-- An item as a bare icon (the quest list's Rewards) is `render.js` `itemIcon()`: tooltip on hover,
+- **Every table of quests ends in `...rewardCols`** (`src/questcols.js`: XP, Rewards) and loads its
+  rows through `withRewards(query(...))`, which adds both by quest id.
+- An item as a bare icon (the Rewards of a quest) is `render.js` `itemIcon()`: tooltip on hover,
   its page on click, border = quality, count in the corner.
 - An item SET in a list is `itemSetLink()`: the rarity most of its pieces have and its helmet's
   icon, else the next piece's (`queries.js` `SET_LOOK`).

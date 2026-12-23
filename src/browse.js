@@ -2,9 +2,10 @@
 // against the in-memory DB; sorting + pagination are handled client-side by the
 // shared sortable table (src/table.js), the same one used everywhere else.
 import { query, caps } from "./db.js";
-import { Q_CRAFTING, Q_FACTIONS, Q_ZONES, Q_BROWSE_SUBZONES, Q_BROWSE_SPELLS, Q_BROWSE_ITEMSETS, Q_BROWSE_OBJECTS, Q_PROFESSION_LEARN, Q_QUEST_REWARDS } from "./queries.js";
-import { itemLink, itemIcon, itemSetLink, npcLink, questLink, factionLink, zoneLink, subzoneLink, spellLink, objectLink, sourceTags, moneyHtml, teamBadge, teamLabel, teamName, esc, craftBand, craftSkill, craftSkillCell } from "./render.js";
+import { Q_CRAFTING, Q_FACTIONS, Q_ZONES, Q_BROWSE_SUBZONES, Q_BROWSE_SPELLS, Q_BROWSE_ITEMSETS, Q_BROWSE_OBJECTS, Q_PROFESSION_LEARN } from "./queries.js";
+import { itemLink, itemSetLink, npcLink, questLink, factionLink, zoneLink, subzoneLink, spellLink, objectLink, sourceTags, moneyHtml, teamBadge, teamLabel, teamName, esc, craftBand, craftSkill, craftSkillCell } from "./render.js";
 import { createTable } from "./table.js";
+import { rewardCols, withRewards } from "./questcols.js";
 import { selbarHtml, updateSelbar, wireSelbar } from "./selbar.js";
 import { loadSets, resolveWeights } from "./weightsets.js";
 import {
@@ -685,15 +686,6 @@ async function browseSpells(p) {
   return { rows, cols: hideCols(cols, hide), filters, noun: "spells" };
 }
 
-// What the quest always gives, then what it lets you pick from.
-function rewardIcons({ items }) {
-  if (!items.length) return "";
-  const of = (role) => items.filter((i) => i.role === role);
-  const choice = of("choice"), sure = [...of("reward"), ...(choice.length === 1 ? choice : [])];
-  const pick = choice.length > 1 ? `<span class="muted">${sure.length ? "+ " : ""}1 of</span>${choice.map(itemIcon).join("")}` : "";
-  return `<div class="item-icons">${sure.map(itemIcon).join("")}${pick}</div>`;
-}
-
 async function browseQuests(p) {
   const f = {
     q: p.get("q") || "", zone: p.get("zone") || "", type: p.get("type") || "",
@@ -724,15 +716,13 @@ async function browseQuests(p) {
   // gives them their ?subzone= page. Optional schema: a DB built before subzones has
   // no such table, so the join only goes in when caps() says it exists.
   const hasSub = (await caps()).subzones;
-  const [rows, rewards] = await Promise.all([query(
-    `SELECT q.entry, q.title, q.level, q.xp, q.zone, q.custom, a.name AS zone_name, z.areaid AS zone_page
+  const rows = await withRewards(query(
+    `SELECT q.entry, q.title, q.level, q.zone, q.custom, a.name AS zone_name, z.areaid AS zone_page
             ${hasSub ? ", sz.entry AS sub_page" : ", NULL AS sub_page"}
      FROM quests q LEFT JOIN areas a ON a.entry = q.zone
      LEFT JOIN zones z ON z.areaid = q.zone
      ${hasSub ? "LEFT JOIN subzones sz ON sz.entry = q.zone" : ""} ${whereSql}
-     ORDER BY q.level, q.title`, binds), query(Q_QUEST_REWARDS)]);
-  const items = Map.groupBy(rewards, (i) => i.quest);
-  for (const r of rows) r.items = items.get(r.entry) || [];
+     ORDER BY q.level, q.title`, binds));
 
   // Zone dropdown: only zones/categories that actually carry quests, labeled.
   // Scoped to the active Type filter so e.g. "Dungeon" lists only dungeon zones
@@ -758,10 +748,7 @@ async function browseQuests(p) {
         : r.sub_page ? subzoneLink(r.zone, questZoneLabel(r.zone, r.zone_name))
         : esc(questZoneLabel(r.zone, r.zone_name)),
       value: (r) => isBridged(r) ? selZoneLabel : questZoneLabel(r.zone, r.zone_name) },
-    { key: "xp", label: "XP", num: true, cls: "muted", hideEmpty: true, cell: (r) => (r.xp > 0 ? r.xp.toLocaleString() : ""), value: (r) => r.xp || 0 },
-    // Best quality first, then the longer list. All icons, so hideEmpty would see no text.
-    { key: "rewards", label: "Rewards", num: true, group: false, hideIf: (all) => !all.some((r) => r.items.length), cell: rewardIcons,
-      value: (r) => (r.items.length ? Math.max(...r.items.map((i) => i.quality)) * 100 + r.items.length : -1) },
+    ...rewardCols,
   ];
   const filters = `<div class="filters">
     ${textField("q", "Name", f.q)}

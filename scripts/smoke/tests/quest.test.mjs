@@ -2,7 +2,7 @@
 // embed, video link, quest chain (branches/merges), zone chain, NPC/kill locations,
 // required drops, quest map (single/multi/bounds), object + rep links, origin badge.
 import { page, nav, T, smoke } from "../harness.mjs";
-import { testBrowse, testShareButton, testLocationSubzoneLink, waitMapStill } from "./_shared.mjs";
+import { readTab, testBrowse, testShareButton, testLocationSubzoneLink, waitMapStill } from "./_shared.mjs";
 
 // quest detail: header + tabs (givers/objectives/rewards) + sortable pane + desc.
 async function testQuest(id, expectName) {
@@ -135,6 +135,17 @@ async function testBrowseQuestRewards() {
   const opened = await page.waitForFunction((h, n) => location.search === h && document.querySelector(".item-view")?.textContent.includes(n), { timeout: T }, href, name).then(() => true, () => false);
   console.log(`browse-quest-rewards: heads=${heads} top=${xp[0]} sorted=${sorted} cell="${cell}" named=${named} tip=${tip} ${href} opened=${opened}`);
   return heads === "Title,Level,Zone,XP,Rewards" && sorted && cell === "i + 1 of i i i i" && named && tip && opened;
+}
+
+// Every other table of quests ends in the same two columns as the quest list.
+async function testQuestTabRewards(url, tab, quest) {
+  await nav(url);
+  const { heads, rows } = await readTab(tab);
+  const row = rows.find((r) => (r.Quest || r.Title).startsWith(quest));
+  const icons = await page.$$eval(".tabpane:not(.hidden) tbody tr", (trs, q) =>
+    trs.find((tr) => tr.querySelector("[data-label=Quest], [data-label=Title]")?.textContent.startsWith(q))?.querySelectorAll('td[data-label="Rewards"] a.item-icon').length, quest);
+  console.log(`quest-tab-rewards ${url} ${tab}: heads=${heads} xp=${row?.XP} icons=${icons}`);
+  return heads.slice(-2).join() === "XP,Rewards" && Number(row?.XP.replace(/,/g, "")) > 0 && icons > 0;
 }
 
 // quest_dungeon bridge: filtering the quest finder by a dungeon zone surfaces quests
@@ -342,4 +353,11 @@ smoke("quest object-link 42087", () => testQuestObjectLink(42087));
 smoke("quest rep-link 14", () => testQuestRepLink(14));
 smoke("quest origin 41189", () => testQuestOrigin(41189));
 smoke("browse quests rewards", testBrowseQuestRewards);
+for (const [url, tab, quest] of [
+  ["?zone=12", "Quests", "Wolves Across the Border"], ["?subzone=154", "Quests", "The Damned"], ["?zone=2557", "Quests", "Lethtendris's Web"], ["?dungeon=429", "Quests", "Lethtendris's Web"],
+  ["?npc=15503", "Starts quests", "Conqueror's Greaves"], ["?npc=15503", "Ends quests", "Conqueror's Greaves"], ["?npc=12159", "Objective of", "The Legend of Korrak"],
+  ["?object=179827", "Starts quests", "WANTED: Overseer Maltorius"], ["?object=179517", "Ends quests", "The Treasure of the Shen'dralar"],
+  ["?item=159", "Reward from quest", "A Rogue's Deal"], ["?item=20932", "Required for quest", "Stormcaller's Pauldrons"], ["?item=4854", "Starts quest", "The Demon Scarred Cloak"], ["?spell=712", "Reward from quest", "The Binding"],
+  ["?faction=72", "Rep from quests", "In Amber Disgust"], ["?race=4", "Quests", "Garments of the Moon"], ["?class=3", "Quests", "A Demonstration of Skill"], ["?search=Wolves Across the Border", "Quests", "Wolves Across the Border"], ["?quest=783", "Quest Chain", "Wolves Across the Border"],
+]) smoke(`quest tab rewards ${url} ${tab}`, () => testQuestTabRewards(url, tab, quest));
 smoke("browse quests level", () => testBrowse("quests", "&minlvl=1&maxlvl=12", "Zone"));
