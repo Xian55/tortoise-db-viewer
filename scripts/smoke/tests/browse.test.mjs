@@ -287,15 +287,16 @@ smoke("group by not on a short list", () => testGroupBy("?race=4", "Classes", { 
 smoke("group by browse items", () => testGroupBy("?browse=items&class=4", null, { Slot: [], Name: null }));
 
 // The bar stays on one line down to where the hamburger takes over, and the lists of its
-// last entry stay on screen.
+// last entry stay on screen. Also with a wide font, as on Linux: Segoe UI is a narrow one.
 async function testMenuFits() {
   await nav("?");
   await page.waitForSelector(".menubar .submenu", { timeout: T });
   const top = await page.$$eval(".menubar > li > .nav", (e) => e.map((a) => a.textContent));
   const more = await page.$$eval(".menubar > li:last-child > .submenu > li > .nav", (e) => e.map((a) => a.textContent));
   const at = [];
-  for (const width of [1280, 1101]) {
+  for (const [width, font] of [[1280], [1101], [1101, 'Verdana, "DejaVu Sans"']]) {
     await page.setViewport({ width, height: 800 });
+    await page.evaluate((f) => { document.body.style.fontFamily = f || ""; }, font);
     await page.hover(".menubar > li:last-child > .nav");
     await page.hover(".menubar > li:last-child > .submenu > li.has-sub > .nav");
     await page.hover(".menubar > li:last-child .submenu .submenu > li.has-sub > .nav");
@@ -305,6 +306,7 @@ async function testMenuFits() {
         lines: new Set([...document.querySelectorAll(".menubar > li")].map((e) => e.offsetTop)).size };
     }));
   }
+  await page.evaluate(() => { document.body.style.fontFamily = ""; });
   console.log(`menu fits: [${top}] more=[${more}] ${JSON.stringify(at)}`);
   return top.includes("Races") && !top.includes("Guides") && more[0] === "Guides"
     && at.every((a) => a.open === 3 && a.inside && a.wider <= 0 && a.lines === 1);

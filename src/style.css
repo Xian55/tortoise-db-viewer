@@ -102,13 +102,15 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
 .submenu .has-sub > .nav::after { content: "›"; float: right; opacity: .6; margin-left: 10px; }
 @media (min-width: 1101px) {
   .menubar li:hover > .submenu { display: block; }
-  /* the last entry stands at the right edge: its nested lists open to the left */
+  /* the last entry stands at the right edge: its lists open to the left */
+  .menubar > li:last-child > .submenu { left: auto; right: 0; }
   .menubar > li:last-child .submenu .submenu { left: auto; right: 100%; }
 }
 .nav-toggle { display: none; background: none; border: 1px solid var(--border); color: var(--text);
   font-size: 18px; line-height: 1; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
 .nav-exp { display: none; }                    /* the mobile expand toggle; hidden on desktop */
-#searchForm { display: flex; gap: 6px; flex: 1; max-width: 480px; }
+/* gives way first when the bar is full: other systems have wider fonts than Windows */
+#searchForm { display: flex; gap: 6px; flex: 1; min-width: 120px; max-width: 480px; }
 
 /* Mobile / tablet / landscape phone (≤1100px): collapse the nav behind a hamburger so
    the menubar never wraps to a second line; search drops to its own row. Parents show
@@ -144,6 +146,7 @@ code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; }
    still fit one row */
 @media (max-width: 430px) { .brand-text { display: none; } #searchForm { min-width: 108px; } }
 #search {
+  min-width: 0;
   flex: 1; padding: 7px 11px; border-radius: 6px;
   border: 1px solid var(--border); background: var(--panel2); color: var(--text);
 }
