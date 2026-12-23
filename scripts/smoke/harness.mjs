@@ -100,7 +100,9 @@ export async function launch() {
     // out (log: "reason=no-webgl webgl=false"). Ask for the software GL explicitly --
     // it is the renderer CI ran on all along. A dev box keeps its real GPU, unless
     // SMOKE_SOFTGL=1 asks for CI's renderer -- the way to reproduce a CI-only failure here.
-    args: ["--no-sandbox", ...(process.platform === "linux" || process.env.SMOKE_SOFTGL ? ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] : [])],
+    // --disable-gpu-compositing keeps SwiftShader for WebGL and lets Skia draw the rest of
+    // the page: 17-25% off the whole suite on the runner, in 4 of 4 paired runs.
+    args: ["--no-sandbox", ...(process.platform === "linux" || process.env.SMOKE_SOFTGL ? ["--use-angle=swiftshader", "--disable-gpu-compositing", "--enable-unsafe-swiftshader"] : [])],
     userDataDir, // persistent -> OPFS (and thus the DB) survives across runs
   });
   page = await browser.newPage();

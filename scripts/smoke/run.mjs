@@ -14,7 +14,7 @@
 // beforeExit/exit/SIGTERM handler, so there is no place left to close the browser. What
 // IS worth taking from 1.4 is --timings: see the shard-balancing block below.
 //
-//   node scripts/smoke/run.mjs                 # boot a preview server, shard across ~cpu-2 procs
+//   node scripts/smoke/run.mjs                 # boot a preview server, shard across up to 8 procs
 //   node scripts/smoke/run.mjs -j 6            # 6 shards
 //   node scripts/smoke/run.mjs item quest      # only modules whose filename matches
 //   SMOKE_BASE=http://host/ node .../run.mjs   # use an already-running server (no boot)

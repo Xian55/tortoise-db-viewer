@@ -50,15 +50,28 @@ on a condition (32s of sleeps across the suite → 4.9s).
 
 It is now close to its floor, so know what the levers are before reaching for one:
 
-- **Shard count is already optimal at `cpus - 2`.** Measured on an 8-core box: K=4 43.2s,
+- **Shard count was optimal at `cpus - 2`** there (the default is now capped at 8, above).
+  Measured on an 8-core box: K=4 43.2s,
   K=5 29.4s, **K=6 28.4s**, K=7 37.3s, K=8 41.0s. Past 6, contention inflates *total* work
   (140s → 157s → 170s), so extra shards cost more than they parallelize.
 - **Shards are balanced to within ~3s of each other** and ~2s of the theoretical bound.
   Packing has almost nothing left to give.
 - **Per-shard overhead is ~1.1s** (Chrome launch; `warm()` is ~370ms off a persisted OPFS).
 - **Per-test harness overhead is ~2ms** — `resetState` is not a cost worth optimizing.
-- **A GPU-backed headless Chrome does not help**: measured 13.69s vs 13.80s on the 3D file.
-  The time is model download/parse and genuine elapsed-time assertions, not rasterization.
+- **Whether Chrome has a GPU decides what the 3D files cost.** An earlier note here said it
+  does not; that was while they were mostly fixed sleeps. Measured 2026-12:
+
+  | | dev box, GPU | runner, file alone | runner, `-j 4` |
+  |---|---|---|---|
+  | `model3d` | 5.2s | 27.4s | 47s |
+  | `model3d-worn` | 3.8s | 19.9s | 41s |
+
+  The runner draws WebGL on the CPU (SwiftShader), and 4 shards then share its 4 cores.
+  Every equip builds a new viewer, so the cost follows the number of re-mounts in a test.
+  Resolution is not the lever: a quarter of the pixels and no antialiasing saved ~15%.
+  `--disable-gpu-compositing` is: software-drawing the page around the canvas through
+  SwiftShader was 17-25% of the whole suite there (62-68s -> 47-53s at `-j 4`), and the
+  harness now passes it. `--disable-gpu-rasterization` alone gave 6-14%, nothing on top.
 - Contention roughly **doubles** every file's time vs running it alone; that is the plateau.
 
 So the only remaining lever is *less work*, and the biggest single file
@@ -197,6 +210,11 @@ Five patterns, in order of preference:
 4. **When there is no state to wait on, wait `frames(n)`.** For "nothing happened" (a hidden
    viewer draws no frames) or as the gap in `waitStable`. Frames stretch on a slow machine;
    milliseconds do not.
+
+**The same goes for chance: a test must not depend on a random draw.** "Dice skips a locked
+slot" rolled six random real items, and 41 of 11,006 name a model or texture that is not on
+R2, so ~2% of runs met a 404 and failed. Narrow the draw until every outcome is equally
+valid (there: everything locked but one slot), which also makes the assertion stronger.
 
 If a test needs a state the app doesn't expose, **add it to the debug hook** rather than
 sleeping around its absence — that is what `__mv()`'s counters are for.
