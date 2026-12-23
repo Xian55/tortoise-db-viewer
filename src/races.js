@@ -5,7 +5,7 @@ import * as Q from "./queries.js";
 import { esc, iconImg, tabs, npcLink, itemLink, itemSetLink, questLink, spellLink, factionLink, zoneLink, subzoneLink, factionCol, teamName, teamBadge, teamLabel, resolveSpellText, cooldown } from "./render.js";
 import { many, entityPage, copyBtn, tabLink } from "./entity.js";
 import { rewardCols, withRewards } from "./questcols.js";
-import { RACES, CLASS_MASK, POWER_TYPE, questTeam, raceRestrictions, classRestrictions } from "./constants.js";
+import { RACES, CLASS_MASK, POWER_TYPE, questTeam, raceRestrictions, classRestrictions, originTag } from "./constants.js";
 import { ASSETS_BASE, OWN_ITEM_MODELS } from "./config.js";
 import { regTable, mountTables, wireTabs, resolveNpcLocations, lvlRange } from "./main.js";
 
@@ -19,8 +19,9 @@ const PASSIVE = 0x40;            // spell attribute
 
 // ---- icons and links ----
 const classIcon = (c, cls = "") => `<img class="cls-i ${cls}" src="${ASSETS_BASE}icons/class/${c.slug}.webp" alt="">`;
-// Our portraits are cut from the Turtle client, which has no Draenei.
+// Our portraits are cut from the Turtle client, which has no Draenei and no Skyborne.
 const raceIcon = (r, cls = "", sex = "m") => (r.name === "Draenei" ? iconImg(`race_draenei_${sex === "m" ? "male" : "female"}`, `rc-i ${cls}`)
+  : /Skyborne/.test(r.name) ? iconImg("inv_elemental_primal_air", `rc-i ${cls}`)
   : `<img class="rc-i ${cls}" src="${ASSETS_BASE}icons/race/${r.id}-${sex}.webp" alt="">`);
 const link = (kind, e, html, cls = "") => `<a class="nav ${cls}" href="?${kind}=${e.id}" title="${e.name}">${html}</a>`;
 const raceLink = (r) => link("race", r, `${raceIcon(r, "sm")} ${r.name}`, "ilink");
@@ -35,7 +36,7 @@ export async function gateLinks({ classes, races }) {
 
 // ---- shared pieces ----
 const NEW = '<span class="st st-new">New</span>';
-const TW = '<span class="tagx tw-tag" title="Added by Turtle WoW (not in vanilla 1.12)">TW</span>';
+const TW = originTag(1);
 const STATE = { new: NEW, changed: '<span class="st st-chg">Changed</span>', same: '<span class="st">Same as 1.12</span>', removed: '<span class="st st-gone">Removed</span>' };
 const icons = (list, isNew) => `<span class="clsrow">${list.map((e) => `<span${isNew(e) ? ' class="isnew" title="Not in 1.12"' : ""}>${link(e.slug ? "class" : "race", e, e.slug ? classIcon(e) : raceIcon(e, "sm"))}</span>`).join("")}</span>`;
 const group = (rows, key) => { const m = new Map(); for (const r of rows) (m.get(key(r)) || m.set(key(r), []).get(key(r))).push(r); return [...m.values()]; };
@@ -50,7 +51,8 @@ const offsets = (r) => (r.id === 1 ? '<span class="muted">The baseline for every
   : STATS.filter(([k]) => r[k]).map(([k, n]) => `<span class="off ${r[k] > 0 ? "up" : "dn"}">${r[k] > 0 ? "+" : "−"}${Math.abs(r[k])} ${n}</span>`).join(" "));
 
 // One entry per racial NAME: some come in a version per class, each a line of its own.
-const racialsOf = (rows, race, playable) => group(rows.filter((s) => s.race === race && (s.kind === "racial" || s.kind === "removed")), (s) => s.name).map((v) => {
+const racialsOf = (rows, race, playable) => group(rows.filter((s) => s.race === race && (s.kind === "racial" || s.kind === "removed"))
+  .map((s) => (s.was_name ? { ...s, name: s.was_name, entry: null, icon: null } : s)).filter((s) => s.name), (s) => s.name).map((v) => {
   const s = v.find((x) => x.state === "changed") || v[0];
   const texts = group(v, (x) => resolveSpellText(x.description, x)).map((g) => [resolveSpellText(g[0].description, g[0]), g.reduce((m, x) => m | x.allowed, 0)]);
   const missing = playable & ~v.reduce((m, x) => m | x.allowed, 0);
@@ -61,10 +63,10 @@ const racialRow = (s, short) => {
   const text = s.texts.length === 1 ? esc(s.texts[0][0]) : s.texts.map(([t, mask]) => `<span class="var">${classesIn(mask).map((c) => classIcon(c, "xs")).join("")} ${esc(t)}</span>`).join("");
   const skips = classesIn(s.missing), cd = cooldown(Math.max(s.cooldown_ms || 0, s.cat_cooldown_ms || 0));
   return `<div class="rcl${s.gone ? " gone" : ""}">${iconImg(s.icon, "rcl-i")}<div class="rcl-b">
-    <div class="rcl-h">${spellLink(s.entry, s.name)}${s.gone || short ? "" : ` <span class="muted">${s.active ? "Active" : "Passive"}${cd ? `, ${cd}` : ""}</span>`}${short && s.state === "same" ? "" : STATE[s.gone ? "removed" : s.state] || ""}</div>
+    <div class="rcl-h">${s.entry ? spellLink(s.entry, s.name) : esc(s.name)}${s.gone || short ? "" : ` <span class="muted">${s.active ? "Active" : "Passive"}${cd ? `, ${cd}` : ""}</span>`}${short && s.state === "same" ? "" : STATE[s.gone ? "removed" : s.state] || ""}</div>
     ${s.gone ? "" : `<div class="rcl-t">${text}${skips.length && !short ? ` <span class="muted">Not for: ${skips.map((c) => c.name).join(", ")}.</span>` : ""}</div>`}${was}</div></div>`;
 };
-const statCols = STATS.map(([k, n]) => ({ label: n, num: true, group: false, cell: (r) => r[k] ?? "", value: (r) => r[k] || 0 }));
+const statCols = STATS.map(([k, n]) => ({ label: n, num: true, group: false, hideEmpty: true, cell: (r) => r[k] ?? "", value: (r) => r[k] || 0 }));
 const statNote = (level) => `<p class="muted">Base stats at level ${level}, before gear and talents.</p>`;
 
 // Ranks fold into one row: first level it is learned at, number of ranks.
@@ -137,7 +139,7 @@ export async function showRace(id) {
     ],
     beside: `<section class="panel"><h2>${race.name} racials</h2>${racialsOf(spells, id, playable).map((s) => racialRow(s)).join("")}</section>`,
     below: tabs([
-      { id: "classes", label: "Classes", ...classes, html: classes.html + statNote(d.level) },
+      { id: "classes", label: "Classes", ...classes, html: classes.html + (row.str == null ? "" : statNote(d.level)) },
       { id: "spells", label: "Unique spells", ...regTable(spellCols([{ label: "Class", cls: "spell-name", cell: (s) => classLink(classesIn(s.allowed)[0]), value: (s) => classesIn(s.allowed)[0].name }]), byName(spells.filter((s) => s.kind === "class"))) },
       { id: "quests", label: "Quests", ...regTable(questCols(loc), quests, PAGE) },
       { id: "mounts", label: "Mounts", ...regTable(itemCols, mounts) },

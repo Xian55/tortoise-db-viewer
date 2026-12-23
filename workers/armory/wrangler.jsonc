@@ -1,0 +1,16 @@
+{
+  "$schema": "https://raw.githubusercontent.com/cloudflare/workers-sdk/main/packages/wrangler/config-schema.json",
+  "name": "tortoise-armory",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-23",
+  // Cloudflare makes and keeps the DNS record. The edge cache in src/index.js works on a
+  // domain of our own only, not on workers.dev.
+  "routes": [{ "pattern": "armory.tortoiseclothing.org", "custom_domain": true }],
+  // BLIZZARD_CLIENT_ID and BLIZZARD_CLIENT_SECRET are secrets: `wrangler secret put`, see README.md.
+  "vars": { "PROFILE_NAMESPACE": "profile-forever" },
+  // One visitor looks up a handful of characters, not a guild a minute.
+  "ratelimits": [
+    { "name": "LOOKUPS", "namespace_id": "1601", "simple": { "limit": 20, "period": 60 } }
+  ],
+  "observability": { "enabled": true, "head_sampling_rate": 1 }
+}

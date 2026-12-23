@@ -13,7 +13,7 @@ import { esc, qualityColor, uiIcon } from "./render.js";
 // as config's WEBTHUMB_BRANCH today, deliberately not imported from it: that constant
 // is about model thumbnails, and the two would have to be untangled the moment either
 // grew a case the other doesn't share.
-const WH_BRANCH = EXPANSION === "tbc" ? "tbc" : "classic";
+const WH_BRANCH = { tbc: "tbc", forever: "forever" }[EXPANSION] || "classic";
 // WoW Classic DB nests its later expansions under a path prefix (routes read off its
 // own SPA bundle: /item/:id, /tbc/…, /wotlk/…).
 const WCDB_PREFIX = EXPANSION === "tbc" ? "tbc/" : "";

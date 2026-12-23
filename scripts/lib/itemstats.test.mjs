@@ -4,7 +4,7 @@
 // failure modes are invisible in the UI (a gem quietly worth nothing, or quietly worth
 // double) and both actually happened while it was being written.
 import { test, expect } from "bun:test";
-import { statsFromAuras, statsFromColumns, statsFromEnchant } from "./itemstats.mjs";
+import { alwaysOn, statsFromAuras, statsFromColumns, statsFromEnchant } from "./itemstats.mjs";
 
 // enchant effects, as the DBC stores them: {type, amount, arg}.
 // type 5 = STAT (arg = ITEM_MOD id), 4 = RESISTANCE, 3 = EQUIP_SPELL (arg = spell id).
@@ -45,11 +45,13 @@ test("mixed spell + stat effects combine", () => {
 });
 
 test("an ITEM_MOD with no gear-criteria key is dropped, not guessed", () => {
-  // 44 = ARMOR_PENETRATION_RATING, 47 = SPELL_PENETRATION. Neither has a 1.12 stat to
-  // map onto, so there is no key to score them against; the gem still shows its own
-  // text on the page, it just can't move a number.
+  // 44 = ARMOR_PENETRATION_RATING has no key to score it against; the gem still shows its
+  // own text on the page, it just can't move a number.
   expect(statsFromEnchant([ST(44, 10)], new Map())).toEqual({});
-  expect(statsFromEnchant([ST(47, 10)], new Map())).toEqual({});
+});
+
+test("spell penetration is one number everywhere, vanilla's equip spells included", () => {
+  expect(statsFromEnchant([ST(47, 10)], new Map())).toEqual({ spPen: 10 });
 });
 
 test("TBC-only stats resilience and expertise DO map", () => {
@@ -110,4 +112,12 @@ test("vanilla items are unaffected -- only the five primaries are ever set", () 
 
 test("stat_type 1 (Health) stays unmapped -- the one id vanilla sets that we drop", () => {
   expect(statsFromColumns({ stat_type1: 1, stat_value1: 50 })).toEqual({});
+});
+
+test("a bonus that only sometimes applies is not counted", () => {
+  // Rune of the Guard Captain: 14 attack power, and a second spell with 28 for forests.
+  expect(alwaysOn(["+14 Attack Power. This effect is tripled in Forest and Grassland areas.", null])).toEqual([true, false]);
+  expect(alwaysOn(["Restores 5 Mana per 5 sec. Restores an additional 10 Mana per 5 sec in Forest areas.", ""])).toEqual([true, false]);
+  // A spell without a text is otherwise as good as any (1.12 has plenty).
+  expect(alwaysOn(["+30 Attack Power.", null])).toEqual([true, true]);
 });

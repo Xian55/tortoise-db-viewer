@@ -166,6 +166,10 @@ bun scripts/extract-vanilla-races.mjs # LOCAL: built vanilla/cmangos DB -> scrip
 bun scripts/extract-vanilla-ids.mjs   # LOCAL: cmangos Classic SQLite DB (classicmangos.sqlite) -> scripts/data/vanilla-ids.json (vanilla-1.12 id allowlist + `edited` field-diff set; build-db flags items/creatures/quests custom = id NOT IN vanilla OR IN edited). Also field-diffs the built Turtle DB vs cmangos (run build-db first). CMANGOS_DB / TW_DB override paths
 python scripts/extract-cmangos-dbc.py # LOCAL: vanilla 1.12 client DBCs -> scripts/data/cmangos-dbc.json (areas/maps/faction/faction_template/item_display_info/skill_line_ability; fills the DBC tables cmangos's world DB omits, for the SQL_SOURCE=cmangos build). CLIENT overrides path
 SQL_SOURCE=cmangos DATA_SUBDIR=data-vanilla-cmangos bun scripts/build-db.mjs # build the vanilla/cmangos dataset from cmangos's SQLite DB (+ cmangos-dbc.json) instead of Turtle dumps
+bun scripts/fetch-forever.mjs         # WoW: Forever: client tables (wago.tools) + QuestieDB into .cache/forever. `--check` prints the newest versions only
+CMANGOS_DB=…/classicmangos.sqlite bun scripts/build-forever-source.mjs # -> .cache/forever/forever.sqlite + dbc.json + client/ + zones.json, prints the build-db environment. See "The /forever row"
+bun scripts/check-forever.mjs         # is the built Forever DB fit to publish (armory numbers, table sizes)
+bun scripts/extract-forever-cache.mjs # LOCAL: items only the game server sends -> scripts/data/forever-items.json. Log in, quit the game, run, commit
 bun scripts/probe-wowhead-thumbs.mjs  # LOCAL: classify every creature display_id by whether Wowhead's Classic webthumb exists -> scripts/data/model-thumb-missing.json (the 404 set = Turtle-custom models to render ourselves). Needs built DB. --fresh ignores the cache
 python scripts/render-model-thumbs.py # LOCAL: render the missing-worklist creature models (client MPQ -> M2 v256 parse -> headless-GL) -> public/model-thumbs/<displayId>.webp (300x300 transparent) + manifest.json. Skips CHARACTER models (need char-texture compositing). --only ID / --size N / --characters / --force. Needs moderngl+numpy+Pillow+StormLib+GPU
 python scripts/extract-item-appearance.py # LOCAL: client ItemDisplayInfo.dbc + the built DB -> scripts/data/item-appearance.json (display_id -> model/texture/geosets/component textures; powers the 3D tab). --probe prints the field-layout evidence and writes nothing. Run build-db FIRST
@@ -458,6 +462,8 @@ The NPC page's **Stats** tab and **Abilities** tab (wowhead-style) come from
 `playercreateinfo*` / `player_*stats` tables, the skill lines and the trainers. No ids are written
 down, so every dataset gets its own races. Optional schema: `caps().races`.
 
+- **A skill line belongs to a class only with a fifth of its spells behind it** (own lines have 30% and
+  up). Mounts and runes have a few spells of one class each and used to land on that class's page.
 - **"Changed / New / Removed" is a comparison with 1.12**, against the committed
   `vanilla-races.json`. Text AND cooldown count: War Stomp and Escape Artist changed only in
   cooldown. Refresh: vanilla/cmangos build, `extract-vanilla-races.mjs`, main build.
@@ -1549,6 +1555,7 @@ changes, then `bun scripts/publish-assets.mjs` to push the new tiles.
   outfit printed a dozen red 404s into a public console. `fetch` answers a miss with an
   ordinary response and logs nothing; `createImageBitmap` draws onto the composite canvas
   exactly as an `Image` does. Same for the tauren `_Extra` walk.
+- `workers/armory` — Cloudflare Worker behind the Forever character import (see its README).
 - `src/audio.js` — the one `<audio>` for the whole app plus `soundPlayer()` / `wireAudio()`
   / `stopAudio()`. Single element on purpose (two clips at once is never intended), and
   `route()` stops it so a zone track can't outlive its page. The progress bar is a real
@@ -1737,6 +1744,42 @@ quests give up to 10 times too much. A quest with no level of its own gives none
 Khorium — they exist only inside Coilfang/Auchindoun. Outland herbs are complete. Not a
 build bug; the nodes are correctly flagged `gather='mining'` and simply have no
 `gameobject` rows on map 530.
+
+### The `/forever` row (WoW: Forever, Blizzard's 1.60 client)
+
+A LIVE game with no server code to read, so `core: "retail"` and `config.js` `RETAIL` gates what
+only a private server or the Turtle client can give: 3D, sounds, hand-written guides, flight
+paths. `EXPANSION=forever`.
+
+```
+wago.tools (client tables, CSV) ─┐
+QuestieDB (GitHub release)       ├ build-forever-source.mjs → a copy of the cMaNGOS DB, overlaid
+cMaNGOS classic-db               ┘   → build-db.mjs (SQL_SOURCE=cmangos) → check-forever.mjs
+```
+
+- **Client first, then Questie, then vanilla.** Loot of new content has no chance: Questie knows
+  who drops a thing, not how often. The page shows no percentage there rather than a guess.
+- **wago.tools allows `/api/` and `/db2/<Table>/csv` only.** `/hotfixes` is forbidden, and
+  a third of the items have no name or stats in the client files (the server sends them at login).
+  Those come from `forever-items.json`, the one part CI cannot refresh.
+- **An item row holds shares of a budget, not numbers.** `lib/forever-items.mjs` does the sums;
+  `check-forever.mjs` compares 14 items with what Blizzard's armory shows, on every rebuild.
+- **Stats are points** (14 crit = 1% at 60). `build-db` turns a "1% crit" equip spell into 14
+  points so both add up. An item's second equip spell WITHOUT a text next to a "doubled /
+  tripled / additional N" one works only in some place or against some foe: `alwaysOn()` skips it.
+- **The two sides of the Skyborne are races 95 and 96**, past our race bits, so they are 9 and 10
+  here (`raceMask`). `ARMORY_RACE` in `character.js` does the same for imports.
+- **Icons, zone maps and dungeon pictures come from Wowhead's image server** (it has the new ones,
+  Blizzard's has not). Old dungeons keep our own parchments.
+- **It refreshes itself.** `watch-forever.yml` asks hourly for the newest game build and QuestieDB
+  release and compares them with the live `version.json` (`game`, `questie`); `deploy-forever.yml`
+  builds, checks and uploads. A build that lost a tenth of a table stops there;
+  `accept_smaller` overrides.
+- **Season of Discovery leftovers cannot be told apart by id.** Some of 190000-246000 is live in
+  Forever, so nothing is hidden for its id alone.
+- **Armory import** (`?armory=eu/first-last`, the box on `?characters`): `src/armory.js` asks
+  `workers/armory`, which holds the Blizzard secret. Off until `ARMORY_BASE_URL` is set. Its
+  stat block is a good check of ours: base + gear × talents must give the armory's number.
 
 ### Ratings, gems and gear scoring (TBC)
 

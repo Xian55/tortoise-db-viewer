@@ -5,6 +5,15 @@
 // so those tables stay merged rather than forked.
 import { CORE, EXPANSION } from "./config.js";
 
+// Who added what vanilla did not have (the `custom` flag): the name of the game and its badge.
+export const ORIGIN = EXPANSION === "forever" ? { name: "WoW: Forever", tag: "New" } : { name: "Turtle WoW", tag: "TW" };
+export const originTag = (custom, full = false) => (custom
+  ? ` <span class="tagx tw-tag" title="Added by ${ORIGIN.name} (not in vanilla 1.12)">${full ? ORIGIN.name : ORIGIN.tag}</span>` : "");
+// Whose world the home page promises.
+export const WORLD = EXPANSION === "forever" ? "World of Warcraft: Forever" : "Turtle-WoW's world";
+// Forever's own chances are not known to anybody: what there is comes from the vanilla tables.
+export const CHANCE = EXPANSION === "forever" ? "Classic chance" : "Chance";
+
 export const QUALITY = [
   { name: "Poor", color: "#9d9d9d" },
   { name: "Common", color: "#ffffff" },
@@ -94,6 +103,18 @@ export const STAT_TYPE = {
   40: "Feral Attack Power", 41: "Spell Healing Done", 42: "Spell Damage Done",
   43: "Mana Regeneration", 44: "Armor Penetration Rating", 45: "Spell Power",
 };
+// WoW: Forever writes nearly everything an item does here, and says it without "Rating".
+if (EXPANSION === "forever") Object.assign(STAT_TYPE, {
+  12: "Defense", 13: "Dodge", 14: "Parry", 15: "Block", 31: "Hit", 32: "Critical Strike", 36: "Haste", 37: "Expertise",
+  41: "Spell Healing", 42: "Spell Damage", 43: "Mana per 5 sec.", 46: "Health per 5 sec.", 47: "Spell Piercing", 48: "Block Value", 50: "Armor",
+  83: "Physical Damage", 84: "Holy Damage", 85: "Fire Damage", 86: "Nature Damage", 87: "Frost Damage", 88: "Shadow Damage", 89: "Arcane Damage",
+  ...Object.fromEntries(["Two-Handed Axes", "Two-Handed Maces", "Two-Handed Swords", "Axes", "Bows", "Crossbows", "Daggers", "Dual Wield", "Fist Weapons",
+    "Guns", "Maces", "Polearms", "Staves", "Swords", "Thrown", "Wands", "Alchemy", "Blacksmithing", "Enchanting", "Engineering", "Jewelcrafting",
+    "Leatherworking", "Herbalism", "Mining", "Skinning", "Cooking", "First Aid", "Fishing", "Tailoring"].map((n, i) => [90 + i, `${n} Skill`])),
+  119: "Fire Piercing", 120: "Nature Piercing", 121: "Frost Piercing", 122: "Shadow Piercing", 123: "Arcane Piercing", 124: "Spell Resistance",
+  ...Object.fromEntries(["Humanoids", "Elementals", "Demons", "Undead", "Dragonkin", "Giants", "Beasts", "Mechanicals"].flatMap((n, i) =>
+    [[125 + i, `Attack Power vs. ${n}`], [133 + i, `Spell Damage vs. ${n}`]])),
+});
 
 // TBC socket colours. item_template.socketColor_N and GemProperties.Type share this
 // bitmask, and a gem may satisfy several colours at once (a purple gem is Red|Blue=10,
@@ -136,13 +157,16 @@ export const CLASS_MASK = [
 // profession skill_id -> name. Covers crafting + gathering (Jewelcrafting 755 is
 // backported on Tortoise). Used by the "Requires profession" browse filter
 // (items.required_skill) and the crafted-by profession shown on the item page.
-export const PROFESSION = [
+const PROFESSIONS = [
   [171, "Alchemy"], [164, "Blacksmithing"], [185, "Cooking"], [333, "Enchanting"],
   [202, "Engineering"], [129, "First Aid"], [356, "Fishing"], [182, "Herbalism"],
   [755, "Jewelcrafting"], [165, "Leatherworking"], [186, "Mining"], [393, "Skinning"],
   [142, "Survival"], [197, "Tailoring"],
 ];
-export const PROFESSION_LABEL = Object.fromEntries(PROFESSION);
+export const PROFESSION_LABEL = Object.fromEntries(PROFESSIONS);
+// What the menus and filters offer: Survival is Turtle's own, Jewelcrafting Turtle's and TBC's.
+const NO_PROFESSION = CORE === "turtle" ? [] : EXPANSION === "tbc" ? [142] : [142, 755];
+export const PROFESSION = PROFESSIONS.filter(([id]) => !NO_PROFESSION.includes(id));
 // Gathering professions produce no crafted item (no spell_creates rows), so the
 // Crafting browse lists their learnable abilities + trainers instead of recipes.
 export const GATHERING_SKILLS = new Set([356, 182, 393]); // Fishing, Herbalism, Skinning
@@ -188,7 +212,22 @@ const TBC_RATING_LABEL = {
 const rate = (k, label) => [k, EXPANSION === "tbc" ? (TBC_RATING_LABEL[k] || label) : label];
 const tbcOnly = (opts) => (EXPANSION === "tbc" ? opts : []);
 
-export const GEAR_CRITERIA = [
+const VERSUS = [["Undead", "Undead"], ["Demon", "Demons"], ["Beast", "Beasts"], ["Dragon", "Dragonkin"], ["Elemental", "Elementals"], ["Humanoid", "Humanoids"], ["Giant", "Giants"], ["Mechanical", "Mechanicals"]];
+// Forever: one Hit and one Crit for blows and spells alike, both as points, and a few stats
+// vanilla only had as text.
+const FOREVER_CRITERIA = [
+  { group: "Base Stats", options: [["str", "Strength"], ["agi", "Agility"], ["sta", "Stamina"], ["int", "Intellect"], ["spi", "Spirit"]] },
+  { group: "Defense", options: [["armor", "Armor"], ["def", "Defense"], ["dodge", "Dodge"], ["parry", "Parry"], ["block", "Block"], ["blockVal", "Block Value"], ["firRes", "Fire Res"], ["natRes", "Nature Res"], ["froRes", "Frost Res"], ["shaRes", "Shadow Res"], ["arcRes", "Arcane Res"]] },
+  { group: "Offensive", options: [["ap", "Attack Power"], ["rangedAp", "Ranged Attack Power"], ["feralAp", "Feral Attack Power"], ["sp", "Spell Power"], ["heal", "Healing Power"], ["crit", "Critical Strike"], ["hit", "Hit"], ["haste", "Haste"], ["expertise", "Expertise"], ["spPen", "Spell Piercing"], ["physDmg", "Physical Dmg"], ["dps", "Weapon DPS"]] },
+  { group: "Spell School", options: [["spHoly", "Holy Dmg"], ["spFire", "Fire Dmg"], ["spFrost", "Frost Dmg"], ["spShadow", "Shadow Dmg"], ["spNature", "Nature Dmg"], ["spArcane", "Arcane Dmg"]] },
+  { group: "Attack Power against", options: VERSUS.map(([k, n]) => [`ap${k}`, `AP vs. ${n}`]) },
+  { group: "Spell Damage against", options: VERSUS.filter(([k]) => k !== "Giant" && k !== "Mechanical").map(([k, n]) => [`sp${k}`, `Spell Dmg vs. ${n}`]) },
+  { group: "Utility", options: [["mp5", "Mana per 5"], ["hp5", "Health per 5"], ["runSpeed", "Run Speed %"], ["swimSpeed", "Swim Speed %"], ["mountSpeed", "Mount Speed %"]] },
+  { group: "Weapon Skill", options: [["wSwords", "Swords"], ["wAxes", "Axes"], ["wMaces", "Maces"], ["wDaggers", "Daggers"], ["wFist", "Fist Weapons"], ["wPolearms", "Polearms"], ["w2hSwords", "2H Swords"], ["w2hAxes", "2H Axes"], ["w2hMaces", "2H Maces"], ["wBows", "Bows"]] },
+  { group: "Profession Skill", options: [["skinning", "Skinning"], ["herbalism", "Herbalism"], ["mining", "Mining"]] },
+];
+
+export const GEAR_CRITERIA = EXPANSION === "forever" ? FOREVER_CRITERIA : [
   { group: "Base Stats", options: [["str", "Strength"], ["agi", "Agility"], ["sta", "Stamina"], ["int", "Intellect"], ["spi", "Spirit"]] },
   { group: "Defense", options: [["armor", "Armor"], rate("def", "Defense"), rate("dodge", "Dodge %"), rate("parry", "Parry %"), rate("block", "Block %"), ...tbcOnly([["resil", "Resilience Rating"]]), ["firRes", "Fire Res"], ["natRes", "Nature Res"], ["froRes", "Frost Res"], ["shaRes", "Shadow Res"], ["arcRes", "Arcane Res"]] },
   { group: "Offensive", options: [["ap", "Attack Power"], ["rangedAp", "Ranged Attack Power"], ["feralAp", "Feral Attack Power"], ["sp", "Spell Power"], ["heal", "Healing Power"], rate("crit", "Crit %"), rate("spCrit", "Spell Crit %"), rate("hit", "Hit %"), rate("spHit", "Spell Hit %"), ...tbcOnly([["expertise", "Expertise Rating"]]), ["dps", "Weapon DPS"]] },
@@ -329,7 +368,19 @@ const TBC_PRESETS = [
   tbc("lvl-tank", "Leveling", "Leveling · Tank", { sta: 3, armor: 0.06, str: 1, def: 6, dodge: 5, block: 4 }),
 ];
 
-export const STAT_WEIGHT_PRESETS = EXPANSION === "tbc" ? TBC_PRESETS : VANILLA_PRESETS;
+// ---- WoW: Forever -------------------------------------------------------------
+// The vanilla sets, said in its units: points of Hit and Crit that serve blows and spells
+// alike. Points per 1% at level 60, from the client's combat rating table; a point of Defense
+// is still a point of Defense.
+const FOREVER_CONV = { crit: 14, hit: 10, haste: 10, dodge: 12, parry: 15, block: 5 };
+const FOREVER_PRESETS = EXPANSION !== "forever" ? [] : VANILLA_PRESETS.map((p) => {
+  const { spCrit, spHit, leech, ...w } = p.weights;
+  if (spCrit) w.crit = Math.max(w.crit || 0, spCrit);
+  if (spHit) w.hit = Math.max(w.hit || 0, spHit);
+  return { ...p, weights: Object.fromEntries(Object.entries(w).map(([k, v]) => [k, FOREVER_CONV[k] ? Math.round((v / FOREVER_CONV[k]) * 1000) / 1000 : v])) };
+});
+
+export const STAT_WEIGHT_PRESETS = { tbc: TBC_PRESETS, forever: FOREVER_PRESETS }[EXPANSION] || VANILLA_PRESETS;
 export const STAT_WEIGHT_PRESET_MAP = Object.fromEntries(STAT_WEIGHT_PRESETS.map((p) => [p.id, p]));
 
 // item acquisition sources (key/label, in display order) — powers the browse
@@ -353,7 +404,7 @@ export const CREATURE_RANK = {
 };
 
 // npc_flags bits. TBC renumbered nearly all of them, so the same bit means different things:
-// 128 is an innkeeper in 1.12 and a vendor in TBC.
+// 128 is an innkeeper in 1.12 and a vendor in TBC. WoW: Forever's data keeps the 1.12 ones.
 export const NPC_FLAG = EXPANSION === "tbc"
   ? { quest: 2, trainer: 16, vendor: 128, repair: 4096, flight: 8192, inn: 65536, bank: 131072, auction: 2097152, stable: 4194304 }
   : { quest: 2, trainer: 16, vendor: 4, repair: 16384, flight: 8, inn: 128, bank: 256, auction: 4096, stable: 8192 };
@@ -361,6 +412,14 @@ const NPC_ROLE = {
   quest: "Quest Giver", trainer: "Trainer", vendor: "Vendor", repair: "Repair", flight: "Flight Master",
   inn: "Innkeeper", bank: "Banker", auction: "Auctioneer", stable: "Stable Master",
 };
+
+/** Which of an item's equip spells (their texts, in order) always hold. "+14 Attack Power. This
+ *  effect is tripled in Forest areas" is two spells: 14 with that text, and 28 with none, which
+ *  the game switches on in a forest. */
+export function alwaysOn(texts) {
+  const some = texts.some((t) => /\b(doubled|tripled|additional \d+)\b/i.test(t || ""));
+  return texts.map((t) => !!t || !some);
+}
 
 export function npcRoles(flags) {
   if (!flags) return [];
@@ -396,6 +455,8 @@ const RACES_VANILLA = [
   [5, "Undead", 2, "Undercity"], [6, "Tauren", 2, "Thunder Bluff"], [7, "Gnome", 1, "Gnomeregan Exiles"], [8, "Troll", 2, "Darkspear Trolls"],
 ];
 const RACES_ADDED = EXPANSION === "tbc" ? [[10, "Blood Elf", 2, "Silvermoon City"], [11, "Draenei", 1, "Exodar"]]
+  // ids 95 and 96 in the client: see raceMask in scripts/build-forever-source.mjs
+  : EXPANSION === "forever" ? [[9, "High Order Skyborne", 1, ""], [10, "Windshaper Skyborne", 2, ""]]
   : CORE === "turtle" ? [[9, "Goblin", 2, "Durotar Labor Union"], [10, "High Elf", 1, "Silvermoon Remnant"]] : [];
 export const RACES = [...RACES_VANILLA, ...RACES_ADDED].map(([id, name, team, home]) => ({ id, name, team, home, bit: 1 << (id - 1) }));
 const sideMask = (team) => RACES.filter((r) => r.team === team).reduce((m, r) => m | r.bit, 0);
@@ -461,6 +522,8 @@ export const QUEST_SORT = {
   "-344": "Legendary", "-364": "Darkmoon Faire", "-365": "Ahn'Qiraj War",
   "-366": "Lunar Festival", "-367": "Reputation", "-368": "Invasion",
   "-369": "Midsummer", "-371": "Inscription", "-374": "Noblegarden",
+  // WoW: Forever
+  "-641": "Nightmare Incursions", "-644": "Blackrock Eruption", "-660": "The High Order", "-666": "Camping", "-676": "Night Elf",
 };
 
 // Quest "zone" field: positive -> area name (passed in), negative -> sort category.

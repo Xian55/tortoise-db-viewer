@@ -92,7 +92,16 @@ export const ITEM_MOD_STAT = {
   // (measured across all of Turtle), so on a vanilla build they simply never fire --
   // and GEAR_CRITERIA only offers them as filters on a TBC dataset.
   35: "resil", 37: "expertise",
+  // Later clients (WoW: Forever) keep everything here, what vanilla does with auras included.
+  47: "spPen", 48: "blockVal", 50: "armor",
+  83: "physDmg", 84: "spHoly", 85: "spFire", 86: "spNature", 87: "spFrost", 88: "spShadow", 89: "spArcane",
+  90: "w2hAxes", 91: "w2hMaces", 92: "w2hSwords", 93: "wAxes", 94: "wBows", 95: "wCrossbows", 96: "wDaggers",
+  98: "wFist", 99: "wGuns", 100: "wMaces", 101: "wPolearms", 103: "wSwords",
+  112: "herbalism", 113: "mining", 114: "skinning", 117: "fishing",
+  125: "apHumanoid", 126: "apElemental", 127: "apDemon", 128: "apUndead", 129: "apDragon", 130: "apGiant", 131: "apBeast", 132: "apMechanical",
+  133: "spHumanoid", 134: "spElemental", 135: "spDemon", 136: "spUndead", 137: "spDragon", 138: "spGiant", 139: "spBeast", 140: "spMechanical",
 };
+const ALL_RESISTANCES = 124;
 // resistance column -> stat key (no holy: the reference has no Holy Resistance option).
 const RES_COL = {
   fire_res: "firRes", nature_res: "natRes", frost_res: "froRes",
@@ -113,7 +122,11 @@ const COLUMN_STAT_KEY = { ...ITEM_MOD_STAT, ...STAT_TYPE_KEY };
 
 // Stats readable directly from item columns (base stats, armor, resistances, DPS).
 export function statsFromColumns(it, out = {}) {
-  for (let i = 1; i <= 10; i++) add(out, COLUMN_STAT_KEY[it[`stat_type${i}`]], it[`stat_value${i}`] || 0);
+  for (let i = 1; i <= 10; i++) {
+    const type = it[`stat_type${i}`], v = it[`stat_value${i}`] || 0;
+    if (type === ALL_RESISTANCES) for (const col in RES_COL) add(out, RES_COL[col], v);
+    else add(out, COLUMN_STAT_KEY[type], v);
+  }
   add(out, "armor", it.armor || 0);
   for (const col in RES_COL) add(out, RES_COL[col], it[col] || 0);
   if (it.delay > 0) {
@@ -162,6 +175,9 @@ export function statsFromAuras(effects, out = {}, spellName = "", stances = 0, o
   }
   return out;
 }
+
+// Shared with the item tooltip, which leaves the same spells out.
+export { alwaysOn } from "../../src/constants.js";
 
 // ---- SpellItemEnchantment effects (TBC gems + socket bonuses) ----------------
 //

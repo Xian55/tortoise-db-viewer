@@ -22,7 +22,7 @@ const OPENABLE = 4;                // item flag: right click to open
 const DEATH_PERSISTENT = 0x100000; // spell attr_ex3: a flask survives death, an elixir does not
 const METAL = [1, 2, 6];           // item material: solid, metal, plate
 const ROGUE = 8;                   // allowable_class bit
-const FX = { heal: 10, energize: 30, learn: 36, critter: 97, drunk: 100, aura: 6, enchant: 53, enchantTemp: 54 };
+const FX = { damage: 2, heal: 10, energize: 30, learn: 36, critter: 97, drunk: 100, aura: 6, enchant: 53, enchantTemp: 54 };
 
 function consumable(it, x) {
   const fx = (...ids) => x.effects.some((e) => ids.includes(e.effect));
@@ -41,7 +41,9 @@ function consumable(it, x) {
   if (/firework|rocket/i.test(x.spell) || /\bfirework|\brocket( cluster)?$/i.test(it.name)) return "firework";
   if (it.flags & OPENABLE) return "openable";
   if (fx(FX.heal, FX.energize)) return "restore";
-  return "other";
+  if (it.start_quest) return "queststart";
+  if (x.made.has(SKILL.engineer)) return fx(FX.damage) ? "explosives" : "devices";
+  return x.turnIn ? "turnin" : "other";
 }
 
 function tradeGood(it, x) {
@@ -67,7 +69,7 @@ function tradeGood(it, x) {
   if (x.made.has(SKILL.jewel)) return "jewel";
   if (x.made.has(SKILL.smith) || METAL.includes(it.material)) return "metal";
   if (x.main === SKILL.enchant || x.made.has(SKILL.enchant)) return "enchanting";
-  return "other";
+  return x.turnIn ? "turnin" : "other";
 }
 
 function misc(it, x) {

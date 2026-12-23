@@ -11,14 +11,14 @@ import * as Q from "./queries.js";
 import { npcLink, petFamilyLink, iconImg, zoneLink, esc, resolveSpellText } from "./render.js";
 import { createTable } from "./table.js";
 import { entityPage, copyBtn, many } from "./entity.js";
-import { CREATURE_RANK } from "./constants.js";
+import { RETAIL } from "./config.js";
+import { CREATURE_RANK, ORIGIN, originTag } from "./constants.js";
 
 // ability page path -> ?petability=<key> (Petopia-style per-rank "who to tame" view)
 const abilityLink = (key, name, icon) => `<a class="ilink" href="?petability=${esc(key)}">${icon ? iconImg(icon) : ""}${esc(name)}</a>`;
 
 const appEl = () => document.getElementById("app");
 const lvlRange = (r) => (r.level_max && r.level_max !== r.level_min ? `${r.level_min}-${r.level_max}` : `${r.level_min || "?"}`);
-const twTag = (custom) => (custom ? ` <span class="tagx tw-tag" title="Added by Turtle WoW (not in vanilla 1.12)">TW</span>` : "");
 
 // A Health/Armor/Damage stat-modifier bar cell (multiplier vs a 1.0 baseline). We show the
 // exact multiplier (authoritative) rather than Petopia's Low/Med/High label. Bar maps
@@ -54,7 +54,7 @@ const rankChips = (ranks) => (ranks || []).map((r) =>
   `<a class="pet-rank ilink spell" href="?spell=${r.spell}" title="Rank ${r.rank} — tame a beast of level ${r.level}+ to learn it">${r.rank}<small>L${r.level}</small></a>`).join("");
 
 // One "Learn by taming" list item: NPC (Family, level, Zone), all links.
-const petBullet = (c) => `<li>${npcLink(c.entry, c.name)}${twTag(c.custom)} <span class="muted">(${petFamilyLink(c.pet_family, c.family)}, ${lvlRange(c)}${c.zone ? `, ${zoneLink(c.areaid, c.zone)}` : ""})</span></li>`;
+const petBullet = (c) => `<li>${npcLink(c.entry, c.name)}${originTag(c.custom)} <span class="muted">(${petFamilyLink(c.pet_family, c.family)}, ${lvlRange(c)}${c.zone ? `, ${zoneLink(c.areaid, c.zone)}` : ""})</span></li>`;
 
 // An ability learned by ~all families is "universal" (Growl, Cower, the passives): its
 // per-rank "who to tame" list would be EVERY beast — redundant with the family-specific
@@ -131,7 +131,7 @@ export async function showPets() {
         <div class="pet-ability-headtext">
           <h3 class="pet-ability-name"><a class="ilink pet-ability-namelink" href="?petability=${esc(a.key)}" title="Open this ability on its own page">${esc(a.name)}</a>
             <span class="muted pet-ability-kind">${a.active ? "Active" : "Passive"} · ${ranks.length} rank${ranks.length === 1 ? "" : "s"}</span></h3>
-          ${fams.length ? `<div class="muted pet-learnedby-inline">Learned by: ${fams.map((f) => petFamilyLink(f.id, f.name) + twTag(f.custom)).join(", ")}</div>` : ""}
+          ${fams.length ? `<div class="muted pet-learnedby-inline">Learned by: ${fams.map((f) => petFamilyLink(f.id, f.name) + originTag(f.custom)).join(", ")}</div>` : ""}
           ${universal ? `<div class="muted pet-universal-note">Learned by taming <b>any</b> beast of these families — no specific pet needed; the rank scales with your pet's level.</div>` : ""}
         </div>
       </div>
@@ -143,14 +143,14 @@ export async function showPets() {
 
   app.innerHTML = `<div class="pet-index">
     <h1>Hunter Pets</h1>
-    <p class="muted">Every tameable beast family in Turtle WoW — compare their stat focus, diet and abilities,
-      then find exactly which beast to tame. <span class="tagx tw-tag">TW</span> marks Turtle-WoW-custom
-      families and pets. Sort any column to compare.</p>
+    <p class="muted">Every tameable beast family in ${ORIGIN.name} — compare their stat focus, diet and abilities,
+      then find exactly which beast to tame. <span class="tagx tw-tag">${ORIGIN.tag}</span> marks
+      what ${ORIGIN.name} added. Sort any column to compare.</p>
     <h2 class="pet-h">Family Comparison</h2>
     <p class="muted">Stat focus is the <b>classic pet-family reference</b> (multipliers vs a baseline pet, green
-      above 1.0, red below). Turtle's 1.12 core actually scales all pets uniformly — family sets model size,
+      above 1.0, red below). ${RETAIL ? "Forever may have changed them." : `Turtle's 1.12 core actually scales all pets uniformly — family sets model size,
       diet and abilities — so treat these as role guidance. <span class="tagx tw-tag">TW</span> custom families
-      use their closest classic analog. Click a family for abilities + where to tame; click a diet to browse foods.</p>
+      use their closest classic analog.`} Click a family for abilities + where to tame; click a diet to browse foods.</p>
     <div id="pet-fam-compare"></div>
     <h2 class="pet-h" id="pet-abilities">Pet Abilities</h2>
     <p class="muted">A pet <b>learns an ability rank by taming a beast that already knows it</b> — a fresh pet
@@ -162,7 +162,7 @@ export async function showPets() {
 
   createTable(document.getElementById("pet-fam-compare"), {
     columns: [
-      { key: "name", label: "Family", cell: (f) => `${iconImg(f.icon || "ability_hunter_beasttaming", "pet-fam-icon-sm")} ${petFamilyLink(f.id, f.name)}${twTag(f.custom)}`, value: (f) => f.name },
+      { key: "name", label: "Family", cell: (f) => `${iconImg(f.icon || "ability_hunter_beasttaming", "pet-fam-icon-sm")} ${petFamilyLink(f.id, f.name)}${originTag(f.custom)}`, value: (f) => f.name },
       { key: "role", label: "Role", cell: (f) => esc(f.role || "—"), value: (f) => f.role || "~", group: (f) => esc(f.role || "Unknown") },
       { key: "health", label: "Health", num: true, cell: (f) => statBarCell(f.mod_health), value: (f) => f.mod_health || 0 },
       { key: "armor", label: "Armor", num: true, cell: (f) => statBarCell(f.mod_armor), value: (f) => f.mod_armor || 0 },
@@ -202,7 +202,7 @@ export async function showPetAbility(key) {
     facts: [
       ["Type", `${a.active ? "Active" : "Passive"} pet ability`],
       ["Ranks", `${ranks.length}`],
-      ["Learned by", fams.map((f) => petFamilyLink(f.id, f.name) + twTag(f.custom)).join(", "), "pet-learnedby"],
+      ["Learned by", fams.map((f) => petFamilyLink(f.id, f.name) + originTag(f.custom)).join(", "), "pet-learnedby"],
     ],
     below: `${universal ? `<p class="muted pet-universal-note">Learned by taming <b>any</b> beast of these families — no specific pet needed; the rank scales with your pet's level.</p>` : ""}
       <div class="pet-rank-secs">${rankSectionsHtml(a.name, ranks, universal ? [] : tames, !universal)}</div>`,
@@ -234,7 +234,7 @@ export async function showPetFamily(id) {
 
   app.innerHTML = entityPage({
     cls: "pet-family", icon: iconImg(fam.icon || "ability_hunter_beasttaming", "icon-hero"),
-    title: `${esc(fam.name)}${twTag(fam.custom)}`, sub: `<a class="nav" href="?pets">Hunter pets ›</a>`,
+    title: `${esc(fam.name)}${originTag(fam.custom)}`, sub: `<a class="nav" href="?pets">Hunter pets ›</a>`,
     facts: [
       ["Type", fam.role && esc(fam.role)],
       ["Family ID", fam.id + copyBtn(fam.id, "family ID")],
@@ -257,7 +257,7 @@ export async function showPetFamily(id) {
 
   createTable(document.getElementById("pet-npc-table"), {
     columns: [
-      { key: "name", label: "Creature", cell: (r) => npcLink(r.entry, r.name) + (r.subname ? ` <span class="muted">&lt;${esc(r.subname)}&gt;</span>` : "") + twTag(r.custom), value: (r) => r.name },
+      { key: "name", label: "Creature", cell: (r) => npcLink(r.entry, r.name) + (r.subname ? ` <span class="muted">&lt;${esc(r.subname)}&gt;</span>` : "") + originTag(r.custom), value: (r) => r.name },
       { key: "level", label: "Level", num: true, cls: "num", cell: (r) => lvlRange(r), value: (r) => r.level_min || 0 },
       { key: "rank", label: "Rank", cell: (r) => CREATURE_RANK[r.rank] || "", value: (r) => r.rank || 0 },
       { key: "zone", label: "Zone", cell: (r) => (r.zone ? zoneLink(r.areaid, r.zone) : `<span class="muted">—</span>`), value: (r) => r.zone || "", group: (r) => (r.zone ? esc(r.zone) : "Unknown") },

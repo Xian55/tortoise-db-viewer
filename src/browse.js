@@ -10,6 +10,7 @@ import { selbarHtml, updateSelbar, wireSelbar } from "./selbar.js";
 import { loadSets, resolveWeights } from "./weightsets.js";
 import { EXPANSION } from "./config.js";
 import {
+  ORIGIN, originTag,
   ITEM_CLASS, ITEM_SUBCLASS, ITEM_KIND, KIND_CLASSES, itemSubtype, INV_TYPE, QUALITY,
   CREATURE_TYPE, CREATURE_RANK, GEAR_CRITERIA, GEAR_STAT_LABEL, ITEM_SOURCE,
   BONDING, CLASS_MASK, classRestrictions, PROFESSION, PROFESSION_LABEL, RACE_ALLIANCE_ALL, RACE_HORDE_ALL, questTeam,
@@ -64,7 +65,7 @@ function factionSide(r) {
   return questTeam(r.allowable_race) || r.quest_faction || 0;
 }
 // Turtle-custom badge for finder rows (items/NPCs). r.custom is the build-db flag.
-const twTag = (r) => r.custom ? ' <span class="tagx tw-tag" title="Added by Turtle WoW (not in vanilla 1.12)">TW</span>' : "";
+const twTag = (r) => originTag(r.custom);
 const typeLabel = (r) => (r.is_mount ? "Mount" : itemSubtype(r));
 // short bind tag for the column (full text via title); mirrors BONDING keys.
 const BIND_SHORT = { 1: "BoP", 2: "BoE", 3: "BoU", 4: "Quest" };
@@ -450,7 +451,7 @@ async function browseItems(p) {
   if (f.uclass !== "") { const c = (CLASS_MASK.find((x) => String(x[0]) === f.uclass) || [])[1]; chip(`Usable <b>${esc(c || f.uclass)}</b>`, `data-rf="uclass"`); }
   if (f.faction !== "") chip(`Faction <b>${f.faction === "a" ? "Alliance" : "Horde"}</b>`, `data-rf="faction"`);
   if (f.prof !== "") chip(`Prof <b>${esc(PROFESSION_LABEL[f.prof] || f.prof)}</b>`, `data-rf="prof"`);
-  if (f.origin !== "") chip(`<b>${f.origin === "tw" ? "Turtle WoW" : "Classic 1.12"}</b>`, `data-rf="origin"`);
+  if (f.origin !== "") chip(`<b>${f.origin === "tw" ? ORIGIN.name : "Classic 1.12"}</b>`, `data-rf="origin"`);
   if (f.unique === "1") chip(`<b>Unique</b>`, `data-rf="unique"`);
   if (f.mount === "1") chip(`<b>Mounts</b>`, `data-rf="mount"`);
   if (f.suffix === "1" && hasSuffix) chip(`<b>Random enchantment</b>`, `data-rf="suffix"`);
@@ -470,7 +471,7 @@ async function browseItems(p) {
     ${selectField("faction", "Faction", options([["a", "Alliance"], ["h", "Horde"]], f.faction, "Any"))}
     ${selectField("prof", "Profession", options(PROFESSION, f.prof, "Any"))}
     ${selectField("unique", "Unique", options([["1", "Unique only"]], f.unique, "Any"))}
-    ${selectField("origin", "Origin", options([["tw", "Turtle WoW"], ["vanilla", "Classic 1.12"]], f.origin, "Any"))}
+    ${selectField("origin", "Origin", options([["tw", ORIGIN.name], ["vanilla", "Classic 1.12"]], f.origin, "Any"))}
     ${selectField("mount", "Mounts", options([["1", "Mounts only"]], f.mount, "Any"))}
     ${hasSuffix ? selectField("suffix", "Random enchant", options([["1", "Rolls a suffix"]], f.suffix, "Any")) : ""}
   </div>`;
@@ -552,7 +553,7 @@ async function browseNpcs(p) {
     ${selectField("rank", "Rank", options([[0, "Normal"], ...Object.entries(CREATURE_RANK)], f.rank, "Any rank"))}
     ${selectField("faction", "Faction", options(fopts, f.faction, "Any faction"))}
     ${numField("minlvl", "Level ≥", f.minlvl)} ${numField("maxlvl", "Level ≤", f.maxlvl)}
-    ${selectField("origin", "Origin", options([["tw", "Turtle WoW"], ["vanilla", "Classic 1.12"]], f.origin, "Any"))}
+    ${selectField("origin", "Origin", options([["tw", ORIGIN.name], ["vanilla", "Classic 1.12"]], f.origin, "Any"))}
     <button class="reset" data-reset="1">Reset</button>
   </div>`;
   const hide = [f.type !== "" && "type", f.rank !== "" && "rank", f.faction !== "" && "faction"].filter(Boolean);
@@ -750,7 +751,7 @@ async function browseQuests(p) {
   const selZoneLabel = f.zone !== "" ? (zopts.find(([v]) => v === f.zone)?.[1] || "") : "";
   const isBridged = (r) => f.zone !== "" && String(r.zone) !== f.zone;
   const cols = [
-    { key: "name", label: "Title", cell: (r) => questLink(r.entry, r.title) + (r.custom ? ' <span class="tagx tw-tag" title="Added by Turtle WoW (not in vanilla 1.12)">TW</span>' : ""), value: (r) => r.title },
+    { key: "name", label: "Title", cell: (r) => questLink(r.entry, r.title) + originTag(r.custom), value: (r) => r.title },
     { key: "level", label: "Level", num: true, cls: "muted", cell: (r) => r.level || "", value: (r) => r.level || 0 },
     { key: "zone", label: "Zone", cls: "muted",
       cell: (r) => isBridged(r)
@@ -768,7 +769,7 @@ async function browseQuests(p) {
     ${numField("minlvl", "Level ≥", f.minlvl)} ${numField("maxlvl", "Level ≤", f.maxlvl)}
     ${selectField("class", "Class", options(CLASS_MASK, f.class, "Any class"))}
     ${selectField("faction", "Faction", options([["a", "Alliance"], ["h", "Horde"]], f.faction, "Any"))}
-    ${selectField("origin", "Origin", options([["tw", "Turtle WoW"], ["vanilla", "Classic 1.12"]], f.origin, "Any"))}
+    ${selectField("origin", "Origin", options([["tw", ORIGIN.name], ["vanilla", "Classic 1.12"]], f.origin, "Any"))}
     <button class="reset" data-reset="1">Reset</button>
   </div>`;
   // hide the Zone column when a zone is selected -- UNLESS the quest_dungeon bridge

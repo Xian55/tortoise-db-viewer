@@ -1,0 +1,61 @@
+name: Watch WoW Forever
+
+# Asks once an hour whether the game (its build number on wago.tools) or QuestieDB (its
+# newest release) moved, and rebuilds the WoW: Forever dataset when one did.
+#
+# Unlike watch-dev.yml it compares with what is LIVE, not with what it saw last: a new game
+# build is announced before all of its tables can be downloaded, so the first rebuild may
+# fail, and a watcher that only remembers "seen" would never try again. The cache entry
+# limits that to one try in six hours.
+
+on:
+  schedule:
+    - cron: '23 * * * *'   # hourly, off the full hour (UTC)
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Newest game build + QuestieDB release
+        id: v
+        run: |
+          v=$(bun scripts/fetch-forever.mjs --check)
+          echo "$v"
+          key=$(jq -r '"\(.build)-\(.questie)"' <<<"$v")
+          live=$(curl -fsS "$LIVE/data-forever/version.json" | jq -r '"\(.game)-\(.questie)"') || live=nothing
+          echo "live: $live"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+          echo "moved=$([ "$key" = "$live" ] && echo false || echo true)" >> "$GITHUB_OUTPUT"
+          echo "try=$(date -u +%Y%m%d)-$((10#$(date -u +%H) / 6))" >> "$GITHUB_OUTPUT"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          LIVE: ${{ vars.ASSET_BASE_URL || 'https://pub-aedb97cad2314db2a24aed17421e1254.r2.dev' }}
+
+      - name: Tried already?
+        id: cache
+        if: steps.v.outputs.moved == 'true'
+        uses: actions/cache@v6
+        with:
+          path: .forever-tried
+          key: forever-tried-${{ steps.v.outputs.key }}-${{ steps.v.outputs.try }}
+
+      - name: Trigger deploy if changed
+        if: steps.v.outputs.moved == 'true' && steps.cache.outputs.cache-hit != 'true'
+        run: |
+          echo "$KEY" > .forever-tried
+          echo "WoW: Forever moved to $KEY -- triggering deploy"
+          gh workflow run deploy-forever.yml --repo "${{ github.repository }}" --ref main
+        env:
+          KEY: ${{ steps.v.outputs.key }}
+          GH_TOKEN: ${{ github.token }}
