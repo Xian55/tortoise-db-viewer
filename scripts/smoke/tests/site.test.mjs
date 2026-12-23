@@ -153,7 +153,8 @@ async function testIcons() {
   const full = await page.$$eval(".icon-grid .icon-tile", (t) => t.length);
   // no junk: searching the WC3 button prefix should yield zero tiles (filtered out)
   await page.type(".icon-search", "btnbrown");
-  await new Promise((r) => setTimeout(r, 200));
+  await page.waitForFunction(() => /icons=btnbrown/.test(location.search)
+    && !document.querySelector(".icon-grid .icon-tile"), { timeout: T }).catch(() => {});
   const junk = await page.$$eval(".icon-grid .icon-tile", (t) => t.length);
   const junkUrl = await page.evaluate(() => location.search); // URL reflects the filter
   // deep-link: ?icons=copper pre-fills the box, filters, and a page param paginates

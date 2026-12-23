@@ -1,4 +1,5 @@
 import { page, nav, T, smoke } from "../harness.mjs";
+import { waitStable } from "./_shared.mjs";
 
 // The extracted game audio: the NPC Sounds tab, the zone Music tab, and the ?voicelines
 // browse with its transcript full-text search.
@@ -16,13 +17,7 @@ async function openTab(id) {
   // grouping, a debounced filter), so reading straight after the first row appears raced
   // the second render -- which showed up as ~1 flaky test per 3 full-suite runs, landing
   // on a different test each time rather than any one being wrong.
-  let prev = -1;
-  for (let i = 0; i < 20; i++) {
-    const n = await page.$$eval(`.tabpane[data-pane="${id}"] table tbody tr`, (r) => r.length);
-    if (n === prev) return;
-    prev = n;
-    await new Promise((r) => setTimeout(r, 50));
-  }
+  await waitStable(() => page.$$eval(`.tabpane[data-pane="${id}"] table tbody tr`, (r) => r.length), { gap: 4 });
 }
 
 // Data rows only: a grouped table interleaves `.grouprow` headers into the same tbody.

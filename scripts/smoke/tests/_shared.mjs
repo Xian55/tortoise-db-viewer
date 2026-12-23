@@ -19,6 +19,13 @@ export async function testBrowse(kind, query = "", expectHeader) {
   return rows > 0 && filters > 0 && sortable > 0 && active > 0 && (!expectHeader || headers.includes(expectHeader));
 }
 
+// Let the page draw `n` frames. The unit of waiting when there is no state to wait ON:
+// unlike a sleep it cannot expire before the page has had a chance to do anything.
+export const frames = (n) => page.evaluate((n) => new Promise((done) => {
+  const step = () => (n-- > 0 ? requestAnimationFrame(step) : done());
+  step();
+}), n);
+
 // Leaflet runs a fitBounds animation on load, so a marker/dot keeps MOVING for a beat
 // after it exists. The context-menu tests sample a position and then click it, and the
 // hit-test radius is only 9px -- on a loaded runner (CI packs 8 test files into one
@@ -30,7 +37,12 @@ export async function testBrowse(kind, query = "", expectHeader) {
 // search dropdown debounces 150ms and drops stale responses by sequence, so a second
 // render can land after the rows exist -- resetting the keyboard selection and
 // swallowing an Enter that was pressed in between).
-export async function waitStable(sample, { tries = 40, gap = 100 } = {}) {
+//
+// The gap between samples is FRAMES, not milliseconds: a fixed 100ms is six chances to move
+// on this machine and maybe one on a starved runner, where two equal samples then mean only
+// that nothing was drawn in between. Ten frames is ~167ms at 60Hz -- longer than the
+// dropdown's debounce -- and stretches by itself on a machine that draws slower.
+export async function waitStable(sample, { tries = 40, gap = 10 } = {}) {
   let prev = null;
   for (let i = 0; i < tries; i++) {
     // A sample that THROWS is "not settled yet", the same as one that returns null. It
@@ -41,7 +53,7 @@ export async function waitStable(sample, { tries = 40, gap = 100 } = {}) {
     const key = cur == null ? null : JSON.stringify(cur);
     if (key != null && key === prev) return cur;
     prev = key;
-    await new Promise((r) => setTimeout(r, gap));
+    await frames(gap);
   }
   return null;
 }
@@ -80,6 +92,52 @@ export async function viewerIdle({ timeout = T } = {}) {
     () => window.__mv && window.__mv().triangles > 0 && window.__mv().running === false,
     { timeout },
   );
+}
+
+// Drive the viewer's render loop with SYNTHETIC vsyncs instead of the machine's own.
+//
+// The loop reads time only from requestAnimationFrame's timestamp argument, so feeding it
+// one makes spin angle and frame counts exact arithmetic: the same on a 144Hz dev box and
+// on a 4-vCPU runner drawing through SwiftShader. Measuring them against the wall clock is
+// what made the two turntable tests fail on a deploy and pass on its re-run -- the runner simply
+// drew too few frames (19fps against a floor of 20), and past 250ms a frame the loop's own
+// dt clamp drops time on purpose, so the model really had turned less.
+//
+// `phases` is [{ click, vsyncs, gap }]: click a button (optional), then deliver that many
+// frames `gap` ms apart. Returns the state after each phase. The phases run synchronously
+// inside ONE evaluate, so nothing else in the page can interleave, and the real rAF is
+// always put back -- puppeteer's own waitForFunction polls on it.
+//
+// "Idle" is not enough to start from: the viewer's IntersectionObserver delivers its first
+// callback a beat after the mount and wakes the loop for one more frame. With that real
+// frame in flight the click finds the loop already running, schedules nothing, and every
+// count comes back 0. So the clock is swapped FIRST, then anything the display still owes
+// is allowed to land, and what it re-queued is drained before the first phase.
+export async function withFrameClock(phases) {
+  await viewerIdle();
+  return page.evaluate(async (phases) => {
+    const real = window.requestAnimationFrame;
+    let queue = [], now = performance.now();
+    window.requestAnimationFrame = (cb) => queue.push(cb);
+    const vsync = (gap) => { now += gap; const due = queue; queue = []; for (const cb of due) cb(now); };
+    try {
+      await new Promise((done) => real(() => real(done)));
+      now = performance.now();
+      for (let i = 0; i < 20 && queue.length; i++) vsync(1000 / 60);
+      return phases.map(({ click, vsyncs, gap }) => {
+        if (click) document.querySelector(click).click();
+        vsync(gap);                      // the frame that wakes the loop carries no dt
+        const f = window.__mv().frames, a = window.__mv.view().spin;
+        for (let i = 0; i < vsyncs; i++) vsync(gap);
+        const s = window.__mv();
+        return { drawn: s.frames - f, turned: window.__mv.view().spin - a, target: s.fpsTarget,
+                 spinning: s.spinning, animating: s.animating };
+      });
+    } finally {
+      window.requestAnimationFrame = real;
+      for (const cb of queue) real(cb);  // hand a still-moving loop back to the display
+    }
+  }, phases);
 }
 
 // Detail pages carry a Share button copying the prerendered /<prefix>/<id> link.

@@ -121,7 +121,7 @@ bun scripts/publish-assets.mjs  # LOCAL: the reverse -- rescan public/ after an 
 bun scripts/build-db.mjs        # build public/data/tortoise.sqlite (+ version.json)
 bun run dev                     # http://localhost:5173/tortoise-db-viewer/
 bunx --bun vite build           # production build to dist/
-bun run smoke                   # headless end-to-end, PARALLEL (bun test; needs Chrome). Shards topic modules across processes, each its own persistent Chrome profile (OPFS DB downloaded once, not per run). See scripts/smoke/tests/CLAUDE.md. `-- item quest` filters modules; `bun run smoke:test -t "name"` runs one test; SMOKE_BASE points it at a running server
+bun run smoke                   # headless end-to-end, PARALLEL (bun test; needs Chrome). Shards topic modules across processes, each its own persistent Chrome profile (OPFS DB downloaded once, not per run). See scripts/smoke/tests/CLAUDE.md. `-- item quest` filters modules; `bun run smoke:test -t "name"` runs one test; SMOKE_BASE points it at a running server; SMOKE_SOFTGL=1 uses CI's software renderer
 bun scripts/bench-queries.mjs   # LOCAL dev tool: times every Q_* vs the built DB (worst-case hot params) + flags bad plans (SCAN/TEMP-BTREE/AUTO-INDEX) for indexing fruit. --plans / --top N. Not CI-wired
 
 # Custom icons (Python + Pillow + StormLib; see "Custom icons" below)

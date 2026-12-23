@@ -1,7 +1,7 @@
 // The 3D item viewer: the tab appears only where there is a model to show, the WebGL
 // canvas actually draws something, and the context is released on navigation.
 import { page, nav, T, smoke } from "../harness.mjs";
-import { afterRemount, viewerIdle, waitStable } from "./_shared.mjs";
+import { afterRemount, frames, waitStable } from "./_shared.mjs";
 
 // The 3D feature is OPTIONAL SCHEMA: it needs item_appearance, which a DB built before
 // it simply does not have. That is not hypothetical here -- config.js RACES several
@@ -132,7 +132,7 @@ async function testIdleCostsNothing(id) {
   // loop, which at 30fps is ~9 frames rather than the 36 the old 1200ms watched for.
   await page.waitForFunction(() => window.__mv().running === false, { timeout: T });
   const a = await page.evaluate(() => window.__mv().frames);
-  await new Promise((r) => setTimeout(r, 300));
+  await frames(20);                     // twenty chances to draw, none of them taken
   const b = await page.evaluate(() => window.__mv().frames);
   const state = await page.evaluate(() => window.__mv());
   console.log(`model3d idle: frames ${a} -> ${b} while hidden (want equal), running=${state.running} visible=${state.visible}`);
@@ -578,7 +578,7 @@ async function testResetAndSlotArt() {
   await page.mouse.move(box.x + 200, box.y + 60, { steps: 10 });
   await page.mouse.up();
   await page.click("#dress-spin");                    // and leave it turning
-  await new Promise((r) => setTimeout(r, 700));
+  await page.waitForFunction((s) => Math.abs(window.__mv.view().spin - s) > 0.05, { timeout: T }, home.spin);
   const moved = await page.evaluate(() => window.__mv.view());
   await page.click("#dress-reset");
   await waitStable(() => page.evaluate(() => window.__mv.view()));   // damping has to settle

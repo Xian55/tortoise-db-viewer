@@ -20,8 +20,9 @@ DB-worker re-init a full reload would cost. Parallelism is by **process**: each 
 its own `SMOKE_USER_DATA_DIR` → own OPFS → no shared lock, and the DB persists across runs
 (downloaded once per profile, not every run).
 
-**`bun test --parallel` (1.4) is not a replacement**, though it looks like one. It implies
-`--isolate`, which gives every test FILE a fresh global — so the `beforeAll`/`afterAll`
+**`bun test --parallel` is not a replacement**, though it looks like one, and 1.5's
+`--isolate=modules` does not change that (re-measured on 1.5.0: `beforeAll`/`afterAll` still
+fire once per file in every mode). It implies `--isolate`, which gives every test FILE a fresh global — so the `beforeAll`/`afterAll`
 this dir's `setup.mjs` registers fire once per file instead of once per process, launching
 and closing Chrome 18 times instead of K. `--no-isolate` shares the module registry back
 but the root hooks still run per file, and a parallel worker exits without running
@@ -35,6 +36,12 @@ longest-first by measured time instead of by file size — file size was a poor 
 fallback.
 
 ### Where the wall time goes (measured, not guessed)
+
+**2026-12, on a 24-thread box: 19.1s → 8.3s.** The default was one shard per file (19), and
+19 Chromes contending cost 121s of total work where 8 cost 58s, so `run.mjs` now caps the
+default at 8. The motion tests moved out of `model3d-worn` (12.2s, the wall floor) into
+`model3d-motion`, and the last fixed sleeps went. The rest of this section is the older
+8-core box.
 
 The suite went **62s → 28s** through three changes, in order of what each was worth:
 splitting `model3d.test.mjs` (46 tests / ~47s, it was longer than an ideal shard and so
@@ -93,9 +100,13 @@ Three things measured and rejected, so nobody re-runs them:
   total at K=4. Caching the browser PROFILES would fix that and keep Chrome's HTTP cache,
   but a shard profile measures 343-486 MB; moving ~1.5 GB of cache to save ~16s loses.
 
-Which leaves the same answer as the dev box, for a different reason: *less work*. The two
-3D files are ~110s of the ~235s total, and about half of `model3d-worn` is the
-elapsed-time assertions that cannot be waited into existence.
+Which leaves the same answer as the dev box, for a different reason: *less work*. The 3D
+files are ~110s of the ~235s total.
+
+**To reproduce a CI-only failure locally**, take away what CI does not have: `SMOKE_SOFTGL=1`
+gives Chrome the runner's software renderer, and on Windows
+`cmd /c "start /affinity F /b /wait bun run smoke -- -j 4"` pins the whole tree to 4 CPUs.
+Drop to `/affinity 3` (2 CPUs) to be harsher than the runner is.
 
 ## Running
 
@@ -135,7 +146,8 @@ running server with `SMOKE_BASE`.
 4. Put it in the matching topic module, or create a new `<topic>.test.mjs`. A generic helper
    used by more than one topic goes in `_shared.mjs` (export it; no `smoke()` there).
 5. Keep it green. A new view/behavior should get a check here (repo convention).
-6. **Never `await new Promise(r => setTimeout(r, N))` to wait for something.** See below.
+6. **No `setTimeout` / `Bun.sleep` anywhere in this dir** -- `run.mjs` refuses to start if it
+   finds one. See below.
 
 ### Waiting: on a condition, never on a clock
 
@@ -148,7 +160,7 @@ those three files from 30.1s/27.2s/23.3s to 12.9s/9.6s/10.2s standalone. Individ
 4.38s → 1.18s, `hovering a result tries it on` 3.55s → 0.71s — with assertions that got
 *stricter*, not weaker. The suite stayed green over a 3× flake check.
 
-Four patterns, in order of preference:
+Five patterns, in order of preference:
 
 0. **Reach for the helpers in `_shared.mjs` first.** `afterRemount(act)` runs `act` and
    waits for the model viewer to have been rebuilt and settled (every equip, hover preview
@@ -174,13 +186,17 @@ Four patterns, in order of preference:
    await page.waitForFunction((f) => window.__mv().animating && window.__mv().frames > f + 10, { timeout: T }, f0);
    ```
 
-3. **A real elapsed-time measurement may keep its sleep — say why in a comment.** A few
-   properties genuinely are about wall time and cannot be waited into existence: the
-   turntable drawing half the frames the animation does (a 30-vs-60fps gap needs ~1s to be
-   observable at all), OrbitControls' damping hoarding a drag's leftover delta for about a
-   second, the blink cycle's phase. These are worth their seconds — each pins a bug that
-   actually shipped and that no screenshot would catch. They are the exception, and a
-   comment saying which one it is keeps the next reader from copying the pattern.
+3. **When the assertion IS about time, supply the time.** How far the turntable turns in two
+   seconds, or how many frames each mover draws, are properties of the code, but measured
+   against the wall clock they are properties of the runner. Two such tests failed the
+   2026-12-19 deploy and passed on its re-run: the runner drew 19fps against a floor of 20.
+   (The smoke step had also failed 5 of 16 deploys of one commit, `91e7e8c`, in September;
+   those logs are gone, so which tests is not known.) The viewer reads time only from `requestAnimationFrame`'s argument,
+   so `withFrameClock()` in `_shared.mjs` hands it synthetic vsyncs and the answers become
+   exact -- 0.739 rad, 60 draws, 120 draws -- on any machine, in ~100ms instead of 5.6s.
+4. **When there is no state to wait on, wait `frames(n)`.** For "nothing happened" (a hidden
+   viewer draws no frames) or as the gap in `waitStable`. Frames stretch on a slow machine;
+   milliseconds do not.
 
 If a test needs a state the app doesn't expose, **add it to the debug hook** rather than
 sleeping around its absence — that is what `__mv()`'s counters are for.
