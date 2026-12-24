@@ -21,10 +21,11 @@
 // their LCP/TTI/Speed-Index are download-bound -- read perf as a RELATIVE regression
 // signal and split the home "shell" route from the DB-gated routes. accessibility /
 // best-practices / SEO are deterministic and are the actionable categories.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import http from "node:http";
 import https from "node:https";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import * as ChromeLauncher from "chrome-launcher";
 import lighthouse from "lighthouse";
@@ -68,19 +69,25 @@ const ping = (base) =>
     req.setTimeout(1500, () => { req.destroy(); res(false); });
   });
 
+// proc is only the shell around the preview server on Windows: end the whole tree (as smoke/run.mjs does).
+function stopServer(proc) {
+  if (process.platform === "win32") spawnSync("taskkill", ["/pid", String(proc.pid), "/T", "/F"], { stdio: "ignore" });
+  else proc.kill();
+}
+
 async function ensureServer() {
   const base = process.env.AUDIT_BASE || DEFAULT_BASE;
   if (await ping(base)) { console.log(`[server] using ${base}`); return { base, proc: null }; }
   if (process.env.AUDIT_BASE) { console.error(`[server] AUDIT_BASE ${base} is not reachable`); process.exit(1); }
-  console.log(`[server] booting: bunx vite preview --port ${PORT}`);
-  const proc = spawn("bunx", ["vite", "preview", "--port", String(PORT), "--strictPort"], { shell: true, stdio: "ignore" });
+  console.log(`[server] booting: bunx --bun vite preview --port ${PORT}`);
+  const proc = spawn("bunx", ["--bun", "vite", "preview", "--port", String(PORT), "--strictPort"], { shell: true, stdio: "ignore" });
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 500));
     if (await ping(DEFAULT_BASE)) { console.log(`[server] up at ${DEFAULT_BASE}`); return { base: DEFAULT_BASE, proc }; }
   }
-  proc.kill();
-  console.error(`[server] vite preview did not come up (did you run 'bunx vite build'?)`);
+  stopServer(proc);
+  console.error(`[server] vite preview did not come up (did you run 'bun run build'?)`);
   process.exit(1);
 }
 
@@ -99,14 +106,22 @@ async function runOnce(url, port) {
 // Launch a FRESH Chrome (fresh temp profile -> empty OPFS -> honest cold DB fetch),
 // audit `url`, kill Chrome. One Chrome per (route, run) so no route warms another's cache.
 async function auditUrl(url) {
+  // A profile folder of our own: chrome-launcher deletes its own in one go, and on Windows Chrome
+  // still holds files right after it closed. Under Bun that error threw the finished audit away.
+  const userDataDir = mkdtempSync(path.join(os.tmpdir(), "tw-audit-"));
   const chrome = await ChromeLauncher.launch({
     chromePath: CHROME,
+    userDataDir,
     chromeFlags: ["--headless=new", "--no-sandbox"],
   });
   try {
     return await runOnce(url, chrome.port);
   } finally {
     await chrome.kill();
+    for (let i = 0; i < 20; i++) {
+      try { rmSync(userDataDir, { recursive: true, force: true }); break; }
+      catch { await new Promise((r) => setTimeout(r, 250)); }
+    }
   }
 }
 
@@ -149,7 +164,7 @@ async function main() {
     rows.push({ label, url, scores, lhr });
   }
 
-  if (proc) proc.kill();
+  if (proc) stopServer(proc);
 
   // ---- scorecard ----
   console.log("\n### Lighthouse scorecard (desktop preset)\n");

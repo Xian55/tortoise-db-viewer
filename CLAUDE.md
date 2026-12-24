@@ -127,7 +127,9 @@ public/icons/custom-atlas.{webp,json} the shippable atlas (render.js draws sprit
 ## Commands
 
 Runs on **Bun** (preferred — native `bun:sqlite`, no native compile) or **Node**
-(`better-sqlite3`, an optional dep). `scripts/lib/sqlite.mjs` auto-detects.
+(`better-sqlite3`, an optional dep). `scripts/lib/sqlite.mjs` auto-detects. Vite, the smoke
+suite and the audit are Bun only: start Vite with `bunx --bun` (the package.json scripts do), since its
+launcher asks for Node. `bunfig.toml` keeps scripts that call `node` on Bun.
 
 ```sh
 bun install

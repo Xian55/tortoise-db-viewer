@@ -174,7 +174,7 @@ const ping = (base) => new Promise((res) => {
 });
 
 // `shell: true` means the child we hold is a shell wrapper (cmd.exe on Windows,
-// bunx -> node vite.js underneath), so proc.kill() terminates the wrapper and ORPHANS
+// bunx -> vite.js underneath), so proc.kill() terminates the wrapper and ORPHANS
 // the real preview server. The orphan keeps the process group alive: run.mjs prints
 // "SMOKE: PASS", exits, and `bun run smoke` still never returns -- which reads as a
 // hung test suite when the suite actually finished in ~20s. Kill the whole tree.
@@ -194,15 +194,15 @@ async function ensureServer() {
   const base = process.env.SMOKE_BASE || DEFAULT_BASE;
   if (await ping(base)) { console.log(`[server] using ${base}`); return { base, proc: null }; }
   if (process.env.SMOKE_BASE) { console.error(`[server] SMOKE_BASE ${base} is not reachable`); process.exit(1); }
-  console.log(`[server] booting: bunx vite preview --port ${PORT}`);
-  const proc = spawn("bunx", ["vite", "preview", "--port", String(PORT), "--strictPort"], { shell: true, stdio: "ignore" });
+  console.log(`[server] booting: bunx --bun vite preview --port ${PORT}`);
+  const proc = spawn("bunx", ["--bun", "vite", "preview", "--port", String(PORT), "--strictPort"], { shell: true, stdio: "ignore" });
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 100));
     if (await ping(DEFAULT_BASE)) { console.log(`[server] up at ${DEFAULT_BASE}`); return { base: DEFAULT_BASE, proc }; }
   }
   killTree(proc);
-  console.error(`[server] vite preview did not come up (did you run 'bunx vite build'?)`);
+  console.error(`[server] vite preview did not come up (did you run 'bun run build'?)`);
   process.exit(1);
 }
 
