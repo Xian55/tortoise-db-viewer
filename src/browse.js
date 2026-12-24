@@ -5,6 +5,7 @@ import { query, caps } from "./db.js";
 import { Q_CRAFTING, Q_FACTIONS, Q_ZONES, Q_BROWSE_SUBZONES, Q_BROWSE_SPELLS, Q_BROWSE_ITEMSETS, Q_BROWSE_OBJECTS, Q_PROFESSION_LEARN } from "./queries.js";
 import { itemLink, itemSetLink, npcLink, questLink, factionLink, zoneLink, subzoneLink, spellLink, objectLink, sourceTags, moneyHtml, teamBadge, teamLabel, teamName, esc, craftBand, craftSkill, craftSkillCell } from "./render.js";
 import { createTable } from "./table.js";
+import { PHONE } from "./phone.js";
 import { rewardCols, withRewards } from "./questcols.js";
 import { selbarHtml, updateSelbar, wireSelbar } from "./selbar.js";
 import { loadSets, resolveWeights } from "./weightsets.js";
@@ -487,8 +488,8 @@ async function browseItems(p) {
     ${colsSection}
   </div>`;
 
-  let panelOpen = true;
-  try { panelOpen = localStorage.getItem("browseFiltersOpen") !== "0"; } catch { /* private mode */ }
+  let panelOpen = !PHONE.matches; // a phone starts on the results, not on a screen of filters
+  try { const v = localStorage.getItem("browseFiltersOpen"); if (v) panelOpen = v !== "0"; } catch { /* private mode */ }
   const filters = `${chipsHtml}
     <details class="filters-panel" data-fpanel${panelOpen ? " open" : ""}>
       <summary class="filters-toggle">Filters</summary>
@@ -866,6 +867,7 @@ async function browseObjects(p) {
   return { rows, cols, filters, noun: "objects" };
 }
 
+let foldOpen = null; // the finder whose filters are unfolded on a phone
 export async function showBrowse(kind, navigate) {
   const app = document.getElementById("app");
   const isNpc = kind === "npcs";
@@ -887,12 +889,24 @@ export async function showBrowse(kind, navigate) {
 
   // items get row selection + clipboard/external operations on the selection.
   const selbar = isItems ? selbarHtml() : "";
-  app.innerHTML = `<div class="browse"><h1>Browse ${esc(heading)}</h1>${view.filters}
+  // The other finders have one short row of filters. A phone shows the name box and folds the
+  // rest behind a button (hidden on a desktop), which stays open while you use that finder.
+  if (foldOpen !== kind) foldOpen = null;
+  const active = [...p.keys()].filter((k) => !["browse", "q", "sort", "dir", "groupby", "db"].includes(k)).length;
+  const more = (view.filters.match(/class="fld/g) || []).length > 1;
+  const filters = isItems || !more ? view.filters : `<div class="filters-fold${foldOpen ? " open" : ""}">${view.filters}
+    <button type="button" class="fold-btn" data-fold aria-expanded="${!!foldOpen}">Filters${active ? ` <span class="badge">${active}</span>` : ""}</button></div>`;
+  app.innerHTML = `<div class="browse"><h1>Browse ${esc(heading)}</h1>${filters}
     <p class="browse-count">${view.rows.length.toLocaleString()} ${view.noun}</p>
     ${selbar}
     <div data-browse></div></div>`;
   const tableEl = app.querySelector("[data-browse]");
   const bar = app.querySelector("[data-selbar]");
+  app.querySelector("[data-fold]")?.addEventListener("click", (e) => {
+    const btn = e.currentTarget, open = btn.parentElement.classList.toggle("open");
+    btn.setAttribute("aria-expanded", open);
+    foldOpen = open ? kind : null;
+  });
   let tableApi = null;
   if (view.rows.length) {
     tableApi = createTable(tableEl, {
@@ -990,7 +1004,7 @@ export async function showBrowse(kind, navigate) {
   if (!document.__multiClose) {
     document.__multiClose = true;
     document.addEventListener("mousedown", (e) => {
-      if (!e.target.closest(".multi")) {
+      if (!e.target.closest(".multi") || e.target.matches(".multi")) { // itself = the shade a phone puts behind the panel
         document.querySelectorAll(".multi-panel.open").forEach((p) => p.classList.remove("open"));
         openMulti = null;
       }

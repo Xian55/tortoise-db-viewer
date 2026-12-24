@@ -12,6 +12,7 @@ import { showCharacters, showCharacter, showSharedLoadout, showArmory } from "./
 import { showWeightSets, showSharedWeightSet } from "./weightsets.js";
 import { externalMenuHtml, wireExternalMenu, chatMacro, chatButtonHtml, wireChatButton, copyFeedback } from "./external.js";
 import { initHovercards } from "./hovercard.js";
+import { PHONE } from "./phone.js";
 import { runSearch, initSearchDropdown, ftsQuery } from "./search.js";
 import { DRESS_SLOT, HAND_BY_INV } from "./chargear.js";
 import { appearancePicker, readAppearance, appearanceParams, rememberAppearance, recallAppearance }
@@ -187,6 +188,13 @@ export function wireTabs() {
     if (!btn) return;
     app.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t === btn));
     app.querySelectorAll(".tabpane").forEach((p) => p.classList.toggle("hidden", p.dataset.pane !== btn.dataset.tab));
+    if (PHONE.matches) {
+      // one sideways strip that stays under the top bar: centre the tab, and when it was
+      // tapped from far down a list start the new one at its top
+      bar.scrollTo({ left: btn.offsetLeft - (bar.clientWidth - btn.offsetWidth) / 2, behavior: "smooth" });
+      const above = bar.parentElement.getBoundingClientRect().top - topbar.offsetHeight;
+      if (above < 0) window.scrollBy(0, above);
+    }
     // A pane whose content is expensive (the 3D viewer's chunk is ~600 KB of three.js)
     // mounts on first show rather than on page render, so opening an item page costs
     // nothing extra for the visitors who never touch the tab.
@@ -196,7 +204,7 @@ export function wireTabs() {
   // down, so bring them into view -- without that the tap looks like it did nothing.
   app.querySelectorAll("[data-opentab]").forEach((b) => b.addEventListener("click", () => {
     bar.querySelector(`.tab[data-tab="${b.dataset.opentab}"]`)?.click();
-    bar.scrollIntoView({ block: "nearest" });
+    bar.scrollIntoView({ block: PHONE.matches ? "start" : "nearest" });
   }));
 }
 
@@ -232,9 +240,18 @@ document.addEventListener("click", (e) => {
 {
   const ds = document.getElementById("dsToggle");
   if (ds) {
-    ds.innerHTML = DATASETS.map((d) =>
+    // a phone has room for the current one only: a button that opens the list
+    const cur = DATASETS.find((d) => d.id === DATASET);
+    ds.innerHTML = `<button type="button" class="ds-cur" data-ds-cur="${DATASET}" aria-expanded="false" aria-label="Data source: ${esc(cur.title || cur.label)}">${esc(cur.label)}</button>`
+      + `<div class="ds-list">${DATASETS.map((d) =>
       `<a data-ds="${d.id}" class="ds-btn" href=""${d.title ? ` title="${esc(d.title)}" aria-label="${esc(d.title)}"` : ""}>${esc(d.label)}</a>`
-    ).join("");
+    ).join("")}</div>`;
+    const btn = ds.querySelector(".ds-cur");
+    document.addEventListener("click", (e) => {
+      const open = btn.contains(e.target) && !ds.classList.contains("open");
+      ds.classList.toggle("open", open);
+      btn.setAttribute("aria-expanded", open);
+    });
     ds.querySelector(`[data-ds="${DATASET}"]`)?.classList.add("on"); // active side (fixed per load)
   }
   if (DATASET === "dev") document.body.classList.add("ds-dev");

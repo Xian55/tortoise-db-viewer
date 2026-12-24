@@ -1,0 +1,4 @@
+# `bun run` keeps scripts that call `node` on Bun. Vite is started with `bunx --bun` in
+# package.json as well: a launcher left by an older bun install ignores this setting.
+[run]
+bun = true

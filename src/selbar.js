@@ -34,6 +34,7 @@ export function selbarHtml(kind = "item") {
 // the caller can wire it before the DOM exists (the table can emit during first render).
 export function updateSelbar(bar, count) {
   if (!bar) return;
+  bar.classList.toggle("has-sel", count > 0); // a phone shows the bar only then, at the foot of the screen
   bar.querySelector("[data-selcount]").textContent = `${count} selected`;
   bar.querySelectorAll("[data-op]").forEach((b) => { b.disabled = count === 0; });
 }

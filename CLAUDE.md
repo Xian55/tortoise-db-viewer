@@ -127,7 +127,9 @@ public/icons/custom-atlas.{webp,json} the shippable atlas (render.js draws sprit
 ## Commands
 
 Runs on **Bun** (preferred — native `bun:sqlite`, no native compile) or **Node**
-(`better-sqlite3`, an optional dep). `scripts/lib/sqlite.mjs` auto-detects.
+(`better-sqlite3`, an optional dep). `scripts/lib/sqlite.mjs` auto-detects. Vite, the smoke
+suite and the audit are Bun only: start Vite with `bunx --bun` (the package.json scripts do), since its
+launcher asks for Node. `bunfig.toml` keeps scripts that call `node` on Bun.
 
 ```sh
 bun install
@@ -1680,6 +1682,17 @@ changes, then `bun scripts/publish-assets.mjs` to push the new tiles.
   **except** Turtle custom icons, which `render.js` `iconImg` draws as a `<span>`
   sprite from the committed atlas (`main.js` loads `custom-atlas.json` at boot;
   falls back to the CDN `<img>` until then / if absent).
+- **A phone loses nothing a desktop can do** (at most 640px wide: the last block of `style.css`, and
+  `src/phone.js` `PHONE` where a script has to know). What does not fit is one tap or a sideways swipe
+  away, never `display: none` for good. New work gets checked at 390px; `phone.test.mjs` taps through it.
+  - A table row is its title with the other cells flowing under it, empty ones left out. `table.js`
+    marks them (`t-title`, `t-nil`) and draws the Sort and Select controls that stand in for the
+    header row and the checkboxes. A column needs a `label` that reads well in front of its value.
+  - A finger cannot hover: `hovercard.js` shows the same card as a sheet on a tap beside a row's links
+    or on an icon without a name. A tap on a name opens the page. Nothing may be reachable by hover only.
+  - Whatever sticks to the top stands at `var(--bar)`, under the top bar. Fields are 16px, or iOS zooms in.
+  - The dev server can load `main.js` twice after an edit (it is imported by other modules), and then every
+    toggle in the top bar fires twice. Restart it before hunting that bug.
 - Every user-facing change should keep the smoke suite green (`bun run smoke`) and
   add a check when it introduces a new view/behavior. Tests live in per-topic modules
   under `scripts/smoke/tests/*.test.mjs` (bun test); see that dir's `CLAUDE.md` for the
