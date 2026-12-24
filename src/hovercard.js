@@ -1,5 +1,9 @@
 // Floating tooltip shown when hovering an item or quest link. Items reuse
 // renderTooltip; quests get a compact card. Queried lazily, cached per key.
+//
+// A finger cannot hover, so on touch the same card comes up as a sheet at the foot of the
+// screen ("peek"): tap a table row beside its links, or an item that is only an icon. A tap
+// on a name still opens the page.
 import { query, queryOne } from "./db.js";
 import { renderTooltip, spellTooltip, modelThumbUrl, esc } from "./render.js";
 import { Q_ITEM, Q_SPELL, Q_QUEST, Q_NPC_CARD, Q_ITEM_SET, Q_ITEMSET_MEMBERS, Q_ITEMSET_BONUSES } from "./queries.js";
@@ -112,26 +116,69 @@ async function showFor(kind, id, extra) {
   position();
 }
 
+const CARD_LINK = ["item", "quest", "spell", "npc"].map((k) => `a.ilink[href^="?${k}="]`).join();
+const linkTarget = (a) => {
+  const p = new URLSearchParams(a.getAttribute("href").slice(1));
+  const kind = ["item", "quest", "spell", "npc"].find((k) => p.get(k));
+  return [kind, Number(p.get(kind))];
+};
+
+let sheet = null, peekSeq = 0;
+const closePeek = () => { peekSeq++; sheet?.remove(); sheet = null; };
+async function peek(a, extra = "") {
+  const seq = ++peekSeq;
+  let html = await getHtml(...linkTarget(a));
+  if (seq !== peekSeq || !html) return;
+  if (extra) { const i = html.lastIndexOf("</div>"); html = html.slice(0, i) + extra + html.slice(i); }
+  closePeek();
+  sheet = document.createElement("div");
+  sheet.className = "peek";
+  sheet.setAttribute("role", "dialog");
+  sheet.innerHTML = `<div class="peek-card">${html}</div><div class="peek-acts">
+    <button type="button" class="btn">Close</button><a class="nav btn" href="${esc(a.getAttribute("href"))}">Open page</a></div>`;
+  document.body.appendChild(sheet);
+}
+
+// The enchant / suffix lines a gear tile carries for its item.
+function gearExtra(a) {
+  const ench = a.getAttribute("data-tt-ench"), suf = a.getAttribute("data-tt-suffix"), sufStats = a.getAttribute("data-tt-suffix-stats");
+  return (ench ? `<div class="tt-line tt-ench">⚚ ${esc(ench)}</div>` : "")
+    + (suf ? `<div class="tt-line tt-suffix">✦ ${esc(suf)}${sufStats ? ` <span class="muted">(${esc(sufStats)})</span>` : ""}</div>` : "");
+}
+
 export function initHovercards() {
+  // A tap also sends mouseover, which would leave the card hanging over the next page.
+  let touch = false;
+  document.addEventListener("pointerdown", (e) => { touch = e.pointerType === "touch"; }, true);
+  document.addEventListener("pointermove", (e) => { if (e.pointerType === "mouse") touch = false; }, { capture: true, passive: true });
+  document.addEventListener("click", (e) => {
+    if (sheet && !e.target.closest(".peek-card")) {        // a tap beside the sheet only closes it
+      if (!sheet.contains(e.target)) { e.preventDefault(); e.stopPropagation(); }
+      closePeek();
+      return;
+    }
+    if (sheet) { if (e.target.closest("a")) closePeek(); return; }
+    if (!touch || e.target.closest(".selecting")) return;
+    const a = e.target.closest(CARD_LINK);
+    const icon = a && (a.matches(".item-icon") || !a.textContent.trim()) ? a : null;
+    const row = !a && !e.target.closest("a, button, input, label, select, summary, [role=slider], .snd, .snd-line, .grouprow")
+      && e.target.closest(".dtable tbody tr");
+    const target = icon || (row && (row.querySelector(`.t-title :is(${CARD_LINK})`) || row.querySelector(CARD_LINK)));
+    if (!target) return;
+    e.preventDefault(); e.stopPropagation();
+    peek(target, gearExtra(target));
+  }, true);
+  window.addEventListener("popstate", closePeek);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePeek(); });
+
   document.addEventListener("mouseover", (e) => {
+    if (touch) return;
     mx = e.clientX; my = e.clientY;
     const model = e.target.closest("[data-display]");
     if (model) { showFor("model", Number(model.getAttribute("data-display"))); return; }
-    const a = e.target.closest('a.ilink[href^="?item="], a.ilink[href^="?quest="], a.ilink[href^="?spell="], a.ilink[href^="?npc="]');
-    if (a) {
-      const p = new URLSearchParams(a.getAttribute("href").slice(1));
-      if (p.get("item")) {
-        // gear tiles carry the slot's enchant/suffix -> fold into the tooltip
-        const ench = a.getAttribute("data-tt-ench"), suf = a.getAttribute("data-tt-suffix"), sufStats = a.getAttribute("data-tt-suffix-stats");
-        let extra = "";
-        if (ench) extra += `<div class="tt-line tt-ench">⚚ ${esc(ench)}</div>`;
-        if (suf) extra += `<div class="tt-line tt-suffix">✦ ${esc(suf)}${sufStats ? ` <span class="muted">(${esc(sufStats)})</span>` : ""}</div>`;
-        showFor("item", Number(p.get("item")), extra || undefined);
-      }
-      else if (p.get("quest")) showFor("quest", Number(p.get("quest")));
-      else if (p.get("spell")) showFor("spell", Number(p.get("spell")));
-      else if (p.get("npc")) showFor("npc", Number(p.get("npc")));
-    } else if (currentKey !== null) hide();
+    const a = e.target.closest(CARD_LINK);
+    if (a) showFor(...linkTarget(a), gearExtra(a) || undefined);
+    else if (currentKey !== null) hide();
   });
   document.addEventListener("mousemove", (e) => {
     mx = e.clientX; my = e.clientY;

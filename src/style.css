@@ -234,7 +234,7 @@ a.set-bonus-link:hover { text-decoration: underline; }
 .set-summary td.total { font-weight: 600; }
 .set-summary .best { color: #1eff00; }   /* highest contributor per stat row */
 .item-view { display: grid; grid-template-columns: 340px 1fr; gap: 26px; align-items: start; }
-@media (max-width: 760px) { .item-view { grid-template-columns: 1fr; } }
+@media (max-width: 760px) { .item-view { grid-template-columns: minmax(0, 1fr); } }
 /* the facts of an entity: labelled rows, then one bar with every action */
 .fact-card { margin-top: 12px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
 .fact-card dl { margin: 0; font-variant-numeric: tabular-nums; }
@@ -2072,4 +2072,194 @@ td.spell-effect { font-size: 13px; }
 @media (max-width: 640px) {
   .strip { grid-template-columns: 1fr; gap: 10px; }
   .one .fac-r { grid-auto-flow: row; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
+/* ==== phones =====================================================================
+   One breakpoint, 640px, the same as src/phone.js. Everything a desktop can do stays
+   reachable: what a desktop shows at once, a phone shows after one tap or a sideways
+   swipe. The older per-feature phone rules sit with their features above; this is the
+   layout the whole site shares, and it is last because it has to win. */
+.ds-cur, .sortctl, .selctl, .phone-only, .fold-btn { display: none; }
+.ds-list { display: contents; }
+.peek { position: fixed; z-index: 300; left: 0; right: 0; bottom: 0; max-width: 480px; margin: 0 auto;
+  display: flex; flex-direction: column; max-height: 75vh; padding: 10px;
+  background: var(--panel); border: 1px solid var(--tooltip-border); border-bottom: 0; border-radius: 14px 14px 0 0;
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, .6), 0 0 0 200vmax rgba(0, 0, 0, .45); }
+.peek-card { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.peek-acts { display: flex; gap: 8px; margin-top: 10px; }
+.peek-acts > * { flex: 1; min-height: 44px; display: flex; align-items: center; justify-content: center; font: inherit; }
+.peek-acts a { color: #0d0e12; font-weight: 600; background: var(--gold); border-color: var(--gold); }
+@media (hover: none) {   /* controls that only a hovering mouse brings up */
+  .det-actions, .gt-actions { display: flex; }
+}
+@media (max-width: 640px) {
+  :root { --bar: 54px; }
+  #app { margin: 12px auto; padding: 0 12px; }
+  /* iOS zooms the page into any field with smaller text, and does not zoom back out */
+  input:not([type=checkbox]):not([type=radio]), select, textarea { font-size: 16px !important; }
+
+  /* top bar: turtle, data source, search, menu on one line */
+  .topbar { gap: 8px; padding: 7px 12px; min-height: var(--bar); }
+  #search { height: 40px; }
+  .nav-toggle { width: 44px; height: 40px; padding: 0; }
+  .topbar.nav-open .topnav { max-height: calc(100dvh - var(--bar) - 10px); overflow-y: auto; overscroll-behavior: contain; }
+  .submenu .nav { padding: 10px 12px; }
+  .ds-toggle { position: relative; overflow: visible; border: 0; }
+  .ds-cur { display: block; height: 40px; padding: 0 9px; font: inherit; cursor: pointer; color: var(--gold);
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; }
+  .ds-cur::after { content: " ▾"; color: var(--muted); }
+  .ds-cur[data-ds-cur="dev"] { color: #ff7b7b; }
+  .ds-cur[data-ds-cur="vanilla-cmangos"] { color: #ff8c1a; }
+  .ds-cur[data-ds-cur="tbc-cmangos"] { color: #4ac94a; }
+  .ds-cur[data-ds-cur="forever"] { color: #7cc4ff; }
+  .ds-list { display: none; }
+  .ds-toggle.open .ds-list { display: block; position: absolute; z-index: 60; top: calc(100% + 6px); left: 0; min-width: 140px;
+    overflow: hidden; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 22px rgba(0, 0, 0, .55); }
+  .ds-toggle.open::before { content: ""; position: fixed; inset: 0; }   /* a tap beside the list only closes it */
+  .ds-toggle.open > * { z-index: 60; }
+  .ds-cur { position: relative; }
+  .ds-list .ds-btn[data-ds="forever"]::after { content: " Forever"; }
+  .ds-list .ds-btn { display: block; padding: 12px 14px; font-size: 14px; }
+  .ds-toggle .ds-btn + .ds-btn { border-left: 0; border-top: 1px solid var(--border); }
+  .search-dropdown { left: 8px !important; right: 8px; max-width: none; }
+  .sd-row { min-height: 44px; }
+
+  /* home: the sections as tiles */
+  .home-hero { margin: 0 0 18px; }
+  .home-hero h1 { margin-top: 0; }
+  .home-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .home-card { align-items: center; gap: 10px; padding: 10px; }
+  .home-card .hc-desc { display: none; }
+  .hc-title { font-size: 14px; line-height: 1.25; }
+  .hc-img, .home-card.feature .hc-img { width: 32px; height: 32px; }
+
+  /* facts: two short ones to a line */
+  .fact-card dl { display: flex; flex-wrap: wrap; overflow: hidden; }
+  .fact { display: block; flex: 1 1 40%; min-width: 0; padding: 5px 12px 6px; border: 0; box-shadow: 0 0 0 .5px var(--border); }
+  .fact.wide { flex-basis: 100%; }
+  .fact dt { font-size: 11px; line-height: 16px; }
+  .ent-view { gap: 12px; }
+  .ent-view .npc-head { padding: 10px 12px; }
+  .npc-model img { width: 84px; height: 84px; }
+
+  /* tabs: one strip that swipes sideways and stays under the top bar. The two local
+     layers hide the edge shadows once that end is reached. */
+  .tabbar { position: sticky; top: var(--bar); z-index: 5; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    margin: 0 -12px 10px; padding: 0 6px; scroll-margin-top: var(--bar);
+    background: linear-gradient(90deg, var(--bg) 40%, transparent) left / 40px 100% no-repeat local,
+      linear-gradient(270deg, var(--bg) 40%, transparent) right / 40px 100% no-repeat local,
+      linear-gradient(90deg, #3a4152, transparent) left / 18px 100% no-repeat scroll,
+      linear-gradient(270deg, #3a4152, transparent) right / 18px 100% no-repeat scroll, var(--bg); }
+  .tabbar::-webkit-scrollbar { display: none; }
+  .tab { flex: none; min-height: 44px; padding: 9px 12px; white-space: nowrap; }
+
+  /* the bar over a table: everything on one line that swipes sideways */
+  .tabletop, .table-tools { flex-wrap: nowrap; gap: 8px; }
+  .tabletop { justify-content: flex-start; margin: 0 -12px 8px; padding: 0 12px; overflow-x: auto; scrollbar-width: none; }
+  .tabletop::-webkit-scrollbar { display: none; }
+  .tabletop.phone-only { display: flex; }
+  .tabletop > * { flex: none; }
+  .tabletop > span:empty { display: none; }
+  .tabletop:has(~ .tablebot .pager) .pager { display: none; }   /* the same one stands under the list */
+  .sortctl, .selctl, .selctl label { display: inline-flex; align-items: center; gap: 6px; }
+  .sortctl label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+  .sortctl select, .groupctl select, .psize select, .sortctl button, .selctl button, .tbl-jump, .pager button, .selbar button, .selbar .op-prefix input {
+    height: 38px; padding: 0 10px; font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; }
+  .sortctl select, .groupctl select { max-width: 130px; }
+  .sortctl button { min-width: 38px; }
+  .selecting .selctl button { border-color: var(--gold); color: var(--gold); }
+  .selecting .selctl { order: -1; }
+
+  /* rows: the title, and the other cells flowing under it. A table of two columns is one line. */
+  .dtable tr { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 0;
+    padding: 8px 12px; border-width: 1px 0 0; border-radius: 0; }
+  .dtable { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .dtable tbody tr:first-child { border-top: 0; }
+  .dtable td, .dtable td[data-label], .results .dtable td:first-child:not(.selcol), .results .dtable td.selcol + td {
+    width: auto; max-width: 100%; min-height: 0; padding: 0; border: 0; font-size: 13px; line-height: 20px; }
+  .dtable td[data-label]::before { position: static; width: auto; margin-right: 6px; font-size: 10.5px; }
+  .dtable td.t-title.t-title { flex: 1 1 100%; order: -1; font-size: 14.5px; line-height: 24px; }
+  .dtable td.t-title::before { content: none; }
+  .dtable td.t-nil { display: none; }
+  .dtable.two tr { flex-wrap: nowrap; justify-content: space-between; }
+  .dtable.two td.t-title { flex: 0 1 auto; }
+  .dtable.two td:not(.t-title)::before { content: none; }
+  .dtable tr.grouprow { padding: 9px 12px; }
+  .dtable tr.grouprow td { flex: 1; padding: 0; background: none; font-size: 14px; }
+  .dtable td[data-label] > .item-icons { display: inline-flex; vertical-align: middle; }
+  .dtable td.snd-col::before, .dtable td.snd-text::before { content: none; }   /* a player and a quote say what they are */
+  .dtable td.snd-text { flex: 1 1 100%; }
+  .dtable td:has(> .mapchk) { margin-left: auto; }
+  .mapchk input { width: 20px; height: 20px; margin: 0; vertical-align: middle; accent-color: var(--gold); }
+  .dtable .il-icon { width: 20px; height: 20px; vertical-align: -5px; }
+  /* picking rows: the boxes stand left of the text, a tap anywhere on the row ticks it */
+  .selecting .dtable tr { padding-left: 46px; }
+  .selecting .dtable td.selcol { display: block; position: absolute; left: 12px; top: 10px; }
+  .selecting .selcol input, .selctl label input { width: 20px; height: 20px; accent-color: var(--gold); }
+  /* rows with a card to show on a tap (hovercard.js) say so at their right edge */
+  .dtable:not(.two) tr:has(> .t-title a.ilink:is([href^="?item="], [href^="?quest="], [href^="?spell="], [href^="?npc="])) { cursor: pointer; }
+  .dtable:not(.two) tr:has(> .t-title a.ilink:is([href^="?item="], [href^="?quest="], [href^="?spell="], [href^="?npc="])) > .t-title { padding-right: 28px; }
+  .dtable:not(.two) tr:has(> .t-title a.ilink:is([href^="?item="], [href^="?quest="], [href^="?spell="], [href^="?npc="]))::after {
+    content: "i"; position: absolute; top: 11px; right: 12px; width: 17px; height: 17px; box-sizing: border-box; pointer-events: none;
+    font: italic 700 11px/15px Georgia, serif; text-align: center; color: var(--muted); border: 1px solid var(--border); border-radius: 50%; }
+  .selecting .dtable tr::after { content: none !important; }
+  .selbar { display: none; }
+  .selbar.has-sel { display: flex; flex-wrap: nowrap; position: fixed; z-index: 41; left: 0; right: 0; bottom: 0; margin: 0;
+    padding: 8px 12px; overflow-x: auto; border-width: 1px 0 0; border-radius: 0; box-shadow: 0 -6px 20px rgba(0, 0, 0, .5); }
+  .selbar.has-sel > * { flex: none; }
+  .selbar .op-prefix { order: 9; }
+  body:has(.selbar.has-sel) .cmp-tray { bottom: 66px; }
+
+  /* filters: the name box, the rest behind a button */
+  .filters-fold { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 8px; align-items: end; margin: 4px 0 12px; }
+  .filters-fold > .filters { display: contents; }
+  .filters-fold:not(.open) .filters > :not(:first-child) { display: none; }
+  .filters-fold .filters > :first-child { order: -2; }
+  .fold-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; order: -1; height: 40px; cursor: pointer;
+    font: inherit; font-weight: 600; color: var(--text); background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; }
+  .fold-btn::after { content: "▾"; font-size: 11px; opacity: .7; }
+  .open > .fold-btn::after { content: "▴"; }
+  .filters-panel .filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 8px; }
+  .filters-panel > summary { min-height: 40px; }
+  .filters .break { display: none; }
+  .filters-sections, .fld.crit, .filters .filters-cta { grid-column: 1 / -1; }
+  .filters .fld { min-width: 0; }
+  .filters .fld > input, .filters .fld > select, .filters .multi-btn, .filters input[type=number] { width: 100%; min-width: 0; height: 40px; }
+  .filters .fld-check { align-self: center; padding: 0; }
+  .filters .reset { height: 40px; font: inherit; color: var(--text); background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; }
+  .filters-cta { margin: 0; }
+  .filters-sections { min-width: 0; }
+  details.sec { flex: 1 1 calc(50% - 5px); min-width: 0; }
+  details.sec[open] { flex-basis: 100%; }
+  .crit-row, .wt-row { width: 100%; }
+  .crit-row select[data-cstat], .wt-row select[data-wstat] { flex: 1; min-width: 0; }
+  .crit-row select[data-cop] { width: 62px; }
+  .filters .crit-row input[data-cval], .filters .wt-row input[data-wval] { width: 74px; }
+  .multi:has(> .multi-panel.open)::before { content: ""; position: fixed; z-index: 250; inset: 0; background: rgba(0, 0, 0, .45); }
+  .multi-panel.open { position: fixed; z-index: 251; inset: auto 8px 8px; max-height: 60vh; }
+  .multi-opt { min-height: 42px; }
+  .multi-opt input { width: 20px; height: 20px; }
+
+  /* maps: the shape of what they show; full screen is one tap away */
+  .ent-beside #zonemap, .ent-view.stacked #zonemap, .guide-body.stacked #zonemap { min-height: 260px; }
+  .quest-map { padding: 8px; }
+  .quest-map #zonemap { height: auto; aspect-ratio: 4 / 3; min-height: 0; }
+  #zonemap .wm-row, #zonemap .wm-group-head { min-height: 38px; }
+  #zonemap .wm-panel-show, #zonemap .wm-panel-hide { width: 40px; height: 40px; }
+
+  /* comparing: cards swipe side by side, the table keeps its stat names in view */
+  .cmp-cards { flex-wrap: nowrap; gap: 10px; margin: 0 -12px; padding: 0 12px; overflow-x: auto; scroll-snap-type: x proximity; }
+  .cmp-col { flex: 0 0 82%; scroll-snap-align: center; }
+  .cmp-table { display: block; overflow-x: auto; }
+  .cmp-table th, .cmp-table td { padding: 7px 8px; }
+  .cmp-table thead th { min-width: 104px; font-size: 11px; text-transform: none; letter-spacing: 0; }
+  .cmp-table th:first-child { position: sticky; left: 0; min-width: 88px; background: var(--bg); }
+
+  /* every beast of every family, one under the other, is a hundred screens */
+  .pet-tame-list { max-height: 240px; overflow-y: auto; }
+
+  /* the dressing room's own sticky parts stand under the top bar, not behind it */
+  .dressing .dress-tabs { top: var(--bar); }
+  .dressing .mv-wrap { top: calc(var(--bar) + 44px); }
+  .dressing .mv-wrap > .mv-host { min-height: 0; }   /* or it hangs over the first row below */
 }

@@ -1188,7 +1188,7 @@ export async function showCharacter(idOrChar, navigate) {
   // click closes it (kept open while ticking several slots).
   if (slotBtn) slotBtn.onclick = (e) => { e.stopPropagation(); slotPanel.classList.toggle("open"); };
   slotCbs().forEach((cb) => { cb.onchange = runUpgrades; });
-  document.addEventListener("click", (e) => { if (slotPanel && !e.target.closest('[data-multi="charSlot"]')) slotPanel.classList.remove("open"); });
+  document.addEventListener("click", (e) => { if (slotPanel && (!e.target.closest('[data-multi="charSlot"]') || e.target.matches(".multi"))) slotPanel.classList.remove("open"); });
   weaponSel.onchange = runUpgrades;
   lvlIn.onchange = runUpgrades;
   aheadIn.onchange = runUpgrades;

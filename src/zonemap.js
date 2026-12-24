@@ -13,6 +13,7 @@ import { GAMEOBJECT_TYPE, NPC_FLAG as FLAG } from "./constants.js";
 import { iconMarker, iconUrl, getIconAtlas } from "./render.js";
 import { ASSETS_BASE } from "./config.js";
 import { WIDE_MAP } from "./entity.js";
+import { PHONE } from "./phone.js";
 
 // [key, label] per NPC role; the marker/legend icon comes from CAT_ICON (below).
 const NPC_CATS = [
@@ -198,10 +199,11 @@ function buildLayerPanel(map, { groups = [], header = null } = {}) {
   const Ctl = L.Control.extend({
     options: { position: "topright" },
     onAdd() {
-      const root = L.DomUtil.create("div", "wm-panel"); // not .leaflet-bar (avoid its <a> button styling)
+      // on a phone the open panel covers the map it belongs to, so it starts as its button
+      const root = L.DomUtil.create("div", `wm-panel${PHONE.matches ? " wm-collapsed" : ""}`); // not .leaflet-bar (avoid its <a> button styling)
       // reopen button (CSS shows it only while the panel is collapsed)
       const showBtn = L.DomUtil.create("button", "wm-panel-show", root);
-      showBtn.type = "button"; showBtn.title = "Layers";
+      showBtn.type = "button"; showBtn.title = "Layers"; showBtn.setAttribute("aria-label", "Show map layers");
       const full = L.DomUtil.create("div", "wm-panel-full", root);
       const head = L.DomUtil.create("div", "wm-panel-head", full);
       const search = L.DomUtil.create("input", "wm-search", head);
@@ -819,7 +821,10 @@ export function initZoneMap(el, zone, spawns, objects, navigate, opts = {}) {
     // zoomed way in, forcing a manual zoom-out). Keep zone context: pad wide and cap
     // the fit a couple levels above the whole-zone fit, for both NPC and node focus.
     const cap = { maxZoom: Math.min(map.getMaxZoom(), map.getMinZoom() + 2), padding: [30, 30] };
+    if (PHONE.matches) cap.animate = false;   // the pan below needs the final view
     map.fitBounds(fitTo.pad(focus && focus.npc ? 0.6 : 0.4), cap);
+    // a small map has no room for the black beyond the parchment's edge
+    if (PHONE.matches) map.panInsideBounds(bounds, { animate: false });
   }
   setTimeout(redraw, 0);
 

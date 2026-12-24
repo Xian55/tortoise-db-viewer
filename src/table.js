@@ -16,9 +16,22 @@
 //   column with per-row, per-group, and select-all checkboxes. Selection is a Set
 //   of row keys that survives sort/paging/grouping. onSelectionChange(count, rows)
 //   fires on every change; createTable returns { getSelected, clearSelection }.
+// On a phone (style.css, 640px) a row is its title with the other cells flowing under it, and
+//   there is no header row, so sorting and selecting have controls of their own in the bar
+//   above: .sortctl and the Select button. Both are always in the markup, hidden on a desktop.
 import { esc } from "./render.js";
 
 const stripTags = (h) => String(h).replace(/<[^>]*>/g, "").trim();
+
+// Nothing to see in this cell: a phone leaves it out instead of printing a bare label.
+const isBlank = (h) => !stripTags(h) && !/<(img|svg|input|button|select)|style=/.test(h);
+// The cell a phone row leads with: the first one that links somewhere ("#" and Play stand
+// before the name in some tables), else simply the first.
+function titleCol(cols, rows) {
+  const some = rows.slice(0, 20);
+  const i = cols.findIndex((c) => some.some((r) => /<a [^>]*class="ilink/.test(c.cell(r)) && !/item-icon/.test(c.cell(r))));
+  return i < 0 ? 0 : i;
+}
 
 // Rows-per-page: the dropdown options + a persisted global preference so the choice
 // survives a table's re-render (browse rebuilds its table on every filter change).
@@ -36,6 +49,7 @@ function psWrite(v) { try { localStorage.setItem(PS_STORE, isFinite(v) ? String(
 // column opens its rows up (members). The default group is always offered, a column with
 // group:false never.
 const GROUP_MIN = 10;
+const SORT_MIN = 4; // fewer rows than this are read faster than sorted
 function groupOptions(columns, rows, group) {
   return columns.map((c, i) => {
     if (i === group || c.members) return i;
@@ -87,6 +101,8 @@ export function createTable(container, { columns, rows, pageSize = Infinity, gro
   };
   state.rows = rowsFor(state.group);
   const options = groupable ? groupOptions(columns, rows, state.group) : [];
+  const sortable = rows.length >= SORT_MIN && columns.filter((c) => c.label).length > 1;
+  let selecting = false; // phone only: the checkboxes show, and a tap anywhere on a row ticks it
   // Finite-default tables (browse, tabbed lists) honour the persisted global rows-per-page;
   // show-all tables (pageSize omitted => Infinity) stay show-all but still get the dropdown.
   state.pageSize = isFinite(pageSize) ? (psRead() ?? pageSize) : pageSize;
@@ -152,10 +168,15 @@ export function createTable(container, { columns, rows, pageSize = Infinity, gro
       return `<th class="sortable${active ? " active" : ""}" data-i="${i}">${c.labelHtml || esc(c.label)}${arrow}</th>`;
     }).join("");
 
+    const lead = titleCol(dcols, state.rows);
     let body = "", prev = Symbol("none");
     for (const r of slice) {
       // data-label drives the mobile stacked-card layout (each cell shows its header).
-      const cells = dcols.map((c) => `<td data-label="${esc(c.label)}"${c.cls ? ` class="${c.cls}"` : ""}>${c.cell(r)}</td>`).join("");
+      const cells = dcols.map((c, i) => {
+        const html = c.cell(r);
+        const cls = [c.cls, i === lead && "t-title", isBlank(html) && "t-nil"].filter(Boolean).join(" ");
+        return `<td data-label="${esc(c.label)}"${cls ? ` class="${cls}"` : ""}>${html}</td>`;
+      }).join("");
       if (grouped) {
         const gk = groupKey(r), col = state.collapsed.has(gk);
         if (gk !== prev) {
@@ -188,11 +209,18 @@ export function createTable(container, { columns, rows, pageSize = Infinity, gro
     }<option value="all"${showAll ? " selected" : ""}>All</option></select></label>` : "";
     const jumpBtn = (d, txt) => `<button type="button" class="tbl-jump" data-jump="${d}" title="Jump to ${d} of table">${txt}</button>`;
 
-    const topbar = (options.length || long) ? `<div class="tabletop">${groupSel || "<span></span>"}` +
+    const sortSel = sortable ? `<div class="sortctl"><label>Sort</label><select data-sortby aria-label="Sort by column">
+      ${state.sort == null ? '<option value="" selected>Default</option>' : ""}
+      ${dcols.map((c) => [c, columns.indexOf(c)]).filter(([c]) => c.label).map(([c, i]) => `<option value="${i}"${state.sort === i ? " selected" : ""}>${esc(c.label)}</option>`).join("")}
+    </select>${state.sort == null ? "" : `<button type="button" data-sortdir aria-label="${state.dir === "a" ? "Ascending" : "Descending"}, tap to turn around">${state.dir === "a" ? "▲" : "▼"}</button>`}</div>` : "";
+    const selBtn = selectable ? `<div class="selctl">${selecting ? '<label><input type="checkbox" data-selall> All</label>' : ""}<button type="button" data-selmode>${selecting ? "Cancel" : "Select"}</button></div>` : "";
+
+    const topbar = (options.length || long || sortSel || selBtn) ? `<div class="tabletop${options.length || long ? "" : " phone-only"}">${sortSel}${groupSel || "<span></span>"}${selBtn}` +
       `<div class="table-tools">${sizeSel}${pagerHtml()}${long ? jumpBtn("bottom", "↓ Bottom") : ""}</div></div>` : "";
     const botbar = long ? `<div class="tablebot">${pagerHtml()}${jumpBtn("top", "↑ Top")}</div>` : "";
 
-    container.innerHTML = topbar + `<table class="dtable"><thead><tr>${selTh}${head}</tr></thead><tbody>${body}</tbody></table>` + botbar;
+    container.classList.toggle("selecting", selecting);
+    container.innerHTML = topbar + `<table class="dtable${dcols.length <= 2 ? " two" : ""}"><thead><tr>${selTh}${head}</tr></thead><tbody>${body}</tbody></table>` + botbar;
     if (selectable) syncSelUI();
   }
 
@@ -200,8 +228,7 @@ export function createTable(container, { columns, rows, pageSize = Infinity, gro
   function syncSelUI() {
     const total = state.rows.length;
     const selN = selectedRows().length;
-    const allCb = container.querySelector("[data-selall]");
-    if (allCb) { allCb.checked = total > 0 && selN === total; allCb.indeterminate = selN > 0 && selN < total; }
+    container.querySelectorAll("[data-selall]").forEach((allCb) => { allCb.checked = total > 0 && selN === total; allCb.indeterminate = selN > 0 && selN < total; });
     if (state.group != null) container.querySelectorAll("[data-selgroup]").forEach((cb) => {
       const inG = state.rows.filter((r) => groupKey(r) === cb.dataset.selgroup);
       const s = inG.filter((r) => state.selected.has(rkey(r))).length;
@@ -210,7 +237,23 @@ export function createTable(container, { columns, rows, pageSize = Infinity, gro
     });
   }
 
+  // before any link in the row, or the global one, can act on the tap
   container.addEventListener("click", (e) => {
+    if (!selecting || e.target.closest("input")) return;
+    const cb = e.target.closest("tbody tr:not(.grouprow)")?.querySelector("[data-selrow]");
+    if (!cb) return;
+    e.preventDefault(); e.stopPropagation();
+    cb.checked = !cb.checked;
+    cb.dispatchEvent(new Event("change", { bubbles: true }));
+  }, true);
+  container.addEventListener("click", (e) => {
+    if (e.target.closest("[data-selmode]")) {
+      selecting = !selecting;
+      if (!selecting && state.selected.size) { state.selected.clear(); emitSel(); }
+      render();
+      return;
+    }
+    if (e.target.closest("[data-sortdir]")) { state.dir = state.dir === "a" ? "d" : "a"; state.page = 0; render(); emit(); return; }
     const th = e.target.closest("th[data-i]");
     if (th) {
       const i = +th.dataset.i;
@@ -252,6 +295,8 @@ export function createTable(container, { columns, rows, pageSize = Infinity, gro
       render();
       return;
     }
+    const by = e.target.closest("[data-sortby]");
+    if (by) { state.sort = +by.value; state.dir = columns[state.sort].num ? "d" : "a"; state.page = 0; render(); emit(); return; }
     const sel = e.target.closest("[data-groupby]");
     if (sel) { state.group = sel.value === "" ? null : +sel.value; state.rows = rowsFor(state.group); groupKeys.clear(); state.collapsed.clear(); state.page = 0; render(); emit(); return; }
     if (!selectable) return;

@@ -181,8 +181,9 @@ async function testIcon(name, expectItem) {
 }
 
 // Mobile: the top nav collapses behind a hamburger that toggles it open.
-// Mobile: the shared data table collapses to stacked cards (each cell a labelled
-// line) so dense tables don't overflow. Crafting has 4 columns incl. reagent lists.
+// Mobile: a row of the shared data table is its title with the other cells flowing under it,
+// each with its label, so dense tables do not overflow. Crafting has 4 columns incl. reagent
+// lists. The rest of the phone layout is in phone.test.mjs.
 async function testMobileTable() {
   await page.setViewport({ width: 390, height: 800, isMobile: true });
   await nav(`?browse=crafting&prof=185&sort=skill&dir=a`, { full: true });

@@ -20,8 +20,11 @@ export const tabLink = (tab, html) => `<button type="button" class="linkbtn" dat
 // One labelled row per [label, html, class], rows with nothing to say left out, then a bar for
 // the actions (filled by main.js's add...Button functions). Order: what it is, its level, its
 // id, then the rest.
+// On a phone two short facts share a line; `wide` marks the ones too long for half of it.
+const WIDE_FACT = 20;
+const isWide = (html, cls) => cls || String(html).replace(/<[^>]*>/g, "").trim().length > WIDE_FACT;
 export const factCard = (facts) => `<div class="fact-card"><dl>${facts.filter(([, html]) => html)
-  .map(([label, html, cls]) => `<div class="fact"><dt>${label}</dt><dd${cls ? ` class="${cls}"` : ""}>${html}</dd></div>`).join("")
+  .map(([label, html, cls]) => `<div class="fact${isWide(html, cls) ? " wide" : ""}"><dt>${label}</dt><dd${cls ? ` class="${cls}"` : ""}>${html}</dd></div>`).join("")
 }</dl><div class="fact-actions"></div></div>`;
 
 // A map can be given the whole page width (zonemap.js), and the choice holds for every page.
