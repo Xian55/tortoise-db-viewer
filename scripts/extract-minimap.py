@@ -31,7 +31,7 @@ USAGE         python scripts/extract-minimap.py            # ship maps (0,1)
               python scripts/extract-minimap.py --maps 0   # only Eastern Kingdoms
               python scripts/extract-minimap.py --preview  # also dump a flat PNG/map
 """
-import os, sys, io, json, struct, hashlib, argparse, ctypes as C
+import os, sys, io, json, hashlib, argparse, ctypes as C
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
@@ -194,19 +194,9 @@ def load_native(storm, tiles):
     return out
 
 
-def decode_blp(b):
-    """BLP -> RGB. Pillow unpacks a DXT1 BLP in Python: 80 ms at 512px, and white comes out as
-    248. Its own C decoder does neither, so hand it the first mip. The rest goes to Pillow."""
-    if b[:4] == b"BLP2" and b[8] == 2 and b[10] == 0:   # DXT, alpha type 0 = DXT1
-        w, h, off = struct.unpack_from("<3I", b, 12)
-        size = max(1, (w + 3) // 4) * max(1, (h + 3) // 4) * 8
-        return Image.frombytes("RGBA", (w, h), b[off:off + size], "bcn", 1).convert("RGB")
-    return Image.open(io.BytesIO(b)).convert("RGB")
-
-
 def load_casc(casc, wdt_id):
     """{(col,row): PIL.Image (RGB)} of a Forever map, plus a stamp of the pictures' content."""
-    from casc import minimap_ids
+    from casc import decode_blp, minimap_ids
     wdt = casc.read(wdt_id)
     if not wdt:
         return {}, ""

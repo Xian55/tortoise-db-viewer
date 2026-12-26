@@ -29,6 +29,7 @@ export const ASSET_SETS = {
   "minimap-vanilla-cmangos": { dir: "public/minimap-vanilla-cmangos", prefix: "minimap-vanilla-cmangos" },
   "maps-tbc-cmangos": { dir: "public/maps-tbc-cmangos", prefix: "maps-tbc-cmangos" },
   "minimap-tbc-cmangos": { dir: "public/minimap-tbc-cmangos", prefix: "minimap-tbc-cmangos" },
+  "maps-forever": { dir: "public/maps-forever", prefix: "maps-forever" }, // the new dungeons
   "minimap-forever": { dir: "public/minimap-forever", prefix: "minimap-forever" },
   "model-thumbs": { dir: "public/model-thumbs", prefix: "model-thumbs" },
   // Converted 3D models + their textures for the interactive item viewer (.m2b/.webp,

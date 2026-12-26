@@ -147,6 +147,7 @@ python scripts/extract-spell-icons.py # LOCAL: client SpellIcon.dbc -> scripts/d
 python scripts/build-atlas.py         # assets/icons/custom/*.webp -> public/icons/custom-atlas.{webp,json}
 python scripts/extract-maps.py        # LOCAL: client -> public/maps/*.webp + scripts/data/zones.json
 CLIENT_PROFILE=forever python scripts/extract-minimap.py # LOCAL: the same for WoW: Forever, at 512px -> public/minimap-forever + scripts/data/minimap-forever.json. Needs CascLib instead of StormLib (scripts/lib/casc.py)
+python scripts/extract-dungeon-pictures.py # LOCAL: WoW: Forever's new dungeons seen from above -> public/maps-forever/dungeon-<mapId>.webp (R2-only), shown where Wowhead has no drawing. Needs CascLib
 python scripts/extract-area-bounds.py # LOCAL: client ADTs -> scripts/data/area-grid.json (per-chunk area: exact coord->area) + scripts/data/subzone-bounds.json (per-area boxes: fallback + the `subzones` table's map extent). CLIENT_PROFILE=tbc + TW_CLIENT + AREA_BOUNDS_OUT=scripts/data/subzone-bounds-tbc.json + AREA_GRID_OUT=scripts/data/area-grid-tbc.json for the TBC client (the ONLY source of Outland bounds)
 python scripts/extract-wmo-areas.py   # LOCAL: client ADT WMO placements + WMOAreaTable.dbc -> scripts/data/wmo-areas.json (what the game calls the INSIDE of a cave/building, which the terrain over it does not know). CLIENT_PROFILE=tbc + TW_CLIENT + WMO_AREAS_OUT=scripts/data/wmo-areas-tbc.json for the TBC client
 python scripts/extract-item-sets.py   # LOCAL: client ItemSet.dbc -> scripts/data/item-sets.json (set names + bonuses + ItemID_* membership; build-db corrects items.set_id to it)
@@ -1334,6 +1335,11 @@ vanilla's, and its client draws a block at 512px, twice the old ones. All of it 
   patch that redraws land, run it, publish, commit the manifest.
 - Its manifest carries two extras per map: `v`, a stamp of the pictures that goes into the tile urls
   (tiles are cached for a year and this game changes), and `sea`, the colour painted around the map.
+- **The game has no map of any dungeon.** A new dungeon's page shows Wowhead's drawing, and where that
+  is missing a view from above that `extract-dungeon-pictures.py` puts together from the minimap and
+  the buildings' indoor pictures (`maps-forever/dungeon-<mapId>.webp`, R2). No pins: no positions.
+- Files of content that is not released are encrypted. Blizzard sends the key at login once it is
+  released; `Casc.unlock()` takes it from this client's own cache. Never commit a key.
 
 **The tile pyramid is NOT committed** — it lives only on R2 (see "Binary assets live
 on R2"), like `public/maps`. Only the tiny `scripts/data/minimap.json` transform

@@ -44,8 +44,8 @@ There is no server for this game to take data from. The dataset (`data-forever/â
 The rules that turn the client's item budgets into numbers follow
 <https://github.com/wowsims/forever> and <https://github.com/wowlayerup-forever/opendata>, both under
 the **MIT License**. The corresponding source of the dataset is this repository. Icons, zone maps
-and dungeon pictures of this dataset are shown from Wowhead's image server; the world map's tiles are
-extracted from the game client.
+and dungeon pictures of this dataset are shown from Wowhead's image server; the world map's tiles
+and the pictures of dungeons that Wowhead lacks are extracted from the game client.
 
 ## Turtle-WoW server data (main / dev datasets)
 

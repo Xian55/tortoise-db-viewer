@@ -188,8 +188,9 @@ const OUTDOOR = (map) => map < 2 || map > 2900 || [30, 489, 529].includes(map);
 export const zoneArt = ({ areaid, mapid }) => (DATASET !== "forever" ? { imgUrl: `${MAPS_BASE}${areaid}.webp`, imgFallback: `${MAPS_BASE_MAIN}${areaid}.webp` }
   : OUTDOOR(mapid) ? { imgUrl: WOWHEAD_MAP(areaid), imgFallback: `${R2_ASSETS}maps-vanilla-cmangos/${areaid}.webp` }
     : { imgUrl: `${MAPS_BASE_MAIN}${areaid}.webp` });
-// Its new dungeons: Wowhead's picture alone, as nobody has published where in the world it lies.
-export const dungeonPicture = (areaid) => (RETAIL && areaid ? WOWHEAD_MAP(areaid) : "");
+// Its new dungeons, best first: Wowhead's drawing, else a view from above out of the client
+// (scripts/extract-dungeon-pictures.py). No pins: nobody has published where anyone stands.
+export const dungeonPictures = ({ id, area }) => (RETAIL ? [area && WOWHEAD_MAP(area), `${MAPS_BASE}dungeon-${id}.webp`].filter(Boolean) : []);
 // Locally-rendered creature model thumbnails (Turtle-custom models Wowhead lacks).
 // Client-derived + branch-independent, so R2-fixed like maps (not dataset-suffixed).
 export const MODEL_THUMBS_BASE = `${R2_ASSETS}model-thumbs/`;
