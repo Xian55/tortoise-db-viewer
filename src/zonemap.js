@@ -1073,7 +1073,8 @@ function refit(map, bounds) {
 //   gpx = tile*(grid/2 - worldY/adt)   gpy = tile*(grid/2 - worldX/adt)
 // and one CRS unit = native px / 2^maxNativeZoom (= tile/grid). Reuses the Pixi
 // dot overlay + category toggles + hover/click from the zone map.
-// conf: { mapId, name, bbox:[c0,c1,r0,r1], tile, adt, grid, maxNativeZoom, tilesBase }.
+// conf: { mapId, name, bbox:[c0,c1,r0,r1], v, sea, tile, adt, grid, maxNativeZoom, tilesBase }.
+// `v` stamps the tile urls where the art can change (Forever): tiles are cached for a year.
 export function initWorldMap(el, conf, spawns, objects, navigate, opts = {}) {
   if (currentOverlay) { try { currentOverlay.destroy(); } catch (_) { /* gone */ } currentOverlay = null; }
   if (currentMap) { currentMap.remove(); currentMap = null; }
@@ -1090,8 +1091,8 @@ export function initWorldMap(el, conf, spawns, objects, navigate, opts = {}) {
   });
   currentMap = map;
   // Fill the area beyond the continent (and the unexplored, transparent tiles)
-  // with the in-game ocean colour instead of the default black.
-  map.getContainer().style.background = "#061d28";
+  // with the in-game ocean colour instead of the default black (Forever's is darker).
+  map.getContainer().style.background = conf.sea || "#061d28";
 
   // world (x,y) -> latLng (lat=row axis/down, lng=col axis/right)
   const toLatLng = (x, y) => L.latLng(
@@ -1100,7 +1101,7 @@ export function initWorldMap(el, conf, spawns, objects, navigate, opts = {}) {
   );
   const occupied = L.latLngBounds([[r0 * upt, c0 * upt], [(r1 + 1) * upt, (c1 + 1) * upt]]);
 
-  L.tileLayer(`${conf.tilesBase}${conf.mapId}/{z}/{x}/{y}.webp`, {
+  L.tileLayer(`${conf.tilesBase}${conf.mapId}/{z}/{x}/{y}.webp${conf.v ? `?v=${conf.v}` : ""}`, {
     tileSize: tile, minZoom: 0, maxNativeZoom: NZ, bounds: occupied,
     noWrap: true, errorTileUrl: BLANK_TILE, keepBuffer: 4, pane: "tilePane",
   }).addTo(map);

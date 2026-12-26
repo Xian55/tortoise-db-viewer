@@ -178,9 +178,7 @@ export let ASSETS_BASE = R2_ASSETS;
 // will drift -- acceptable vs no map, and deny-listable to map-less if needed.
 export const MAP_SUB = (DATASET === "main" || DATASET === "dev") ? "" : DS.sub;
 export const MAPS_BASE = `${R2_ASSETS}maps${MAP_SUB}/`;
-// Forever has no tiles of its own; vanilla's are the world it was built on.
-export const MINIMAP_SUB = DATASET === "forever" ? "-vanilla-cmangos" : MAP_SUB;
-export const MINIMAP_BASE = `${R2_ASSETS}minimap${MINIMAP_SUB}/`;
+export const MINIMAP_BASE = `${R2_ASSETS}minimap${MAP_SUB}/`;
 export const MAPS_BASE_MAIN = `${R2_ASSETS}maps/`;
 // The picture behind a zone's pins, and the one to try when it is missing. Forever's outdoor
 // maps and battlegrounds are Wowhead's, taken from that client: same frame as ours, so the

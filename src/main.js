@@ -17,7 +17,7 @@ import { runSearch, initSearchDropdown, ftsQuery } from "./search.js";
 import { DRESS_SLOT, HAND_BY_INV } from "./chargear.js";
 import { appearancePicker, readAppearance, appearanceParams, rememberAppearance, recallAppearance }
   from "./appearance.js";
-import { ASSETS_BASE, MAPS_BASE, MAPS_BASE_MAIN, MINIMAP_BASE, MINIMAP_SUB, zoneArt, dungeonPicture, DATA_BASE, API_BASE, MODEL_THUMBS_BASE, OWN_ITEM_MODELS, RETAIL, resolveOrigins, DATASET, DATASETS, EXPANSION, OG_BASE, HAS_OG_API, getAtlasUrls } from "./config.js";
+import { ASSETS_BASE, MAPS_BASE, MAPS_BASE_MAIN, MINIMAP_BASE, MAP_SUB, zoneArt, dungeonPicture, DATA_BASE, API_BASE, MODEL_THUMBS_BASE, OWN_ITEM_MODELS, RETAIL, resolveOrigins, DATASET, DATASETS, EXPANSION, OG_BASE, HAS_OG_API, getAtlasUrls } from "./config.js";
 import { buildNavHtml, wireNav, closeNav } from "./nav.js";
 import { buildQuestMap } from "./questmap.js";
 import { showLeveling, showGuide } from "./guide.js";
@@ -34,7 +34,7 @@ import { soundPlayer, wireAudio, stopAudio, fmtDur } from "./audio.js";
 // Turtle main/dev use the base minimap.json. import.meta.glob tolerates a dataset that
 // ships no manifest (falls back to the base).
 const MINIMAP_MANIFESTS = import.meta.glob("../scripts/data/minimap*.json", { eager: true, import: "default" });
-const minimapManifest = MINIMAP_MANIFESTS[`../scripts/data/minimap${MINIMAP_SUB}.json`] || MINIMAP_MANIFESTS["../scripts/data/minimap.json"];
+const minimapManifest = MINIMAP_MANIFESTS[`../scripts/data/minimap${MAP_SUB}.json`] || MINIMAP_MANIFESTS["../scripts/data/minimap.json"];
 
 // CreatureSoundData slot -> the category it belongs to, wowhead-style. Derived from the
 // slot rather than SoundEntries.type, which is a playback flag (2D/3D/looping) and says
@@ -3737,7 +3737,7 @@ async function showQuest(id) {
         } else {
           const m = (minimapManifest.maps || {})[String(v.mapId)];
           initWorldMap(el, {
-            mapId: v.mapId, name: m.name, bbox: m.bbox,
+            mapId: v.mapId, name: m.name, bbox: m.bbox, v: m.v, sea: m.sea,
             tile: minimapManifest.tile, adt: minimapManifest.adt, grid: minimapManifest.grid,
             maxNativeZoom: minimapManifest.maxNativeZoom, tilesBase: MINIMAP_BASE,
           }, [], [], navigate, opts);
@@ -4494,7 +4494,7 @@ async function showWorldMap(mapId = 0) {
   try {
     const { initWorldMap } = await zonemapMod;
     initWorldMap(el, {
-      mapId, name: m.name, bbox: m.bbox,
+      mapId, name: m.name, bbox: m.bbox, v: m.v, sea: m.sea,
       tile: minimapManifest.tile, adt: minimapManifest.adt, grid: minimapManifest.grid,
       maxNativeZoom: minimapManifest.maxNativeZoom, tilesBase: MINIMAP_BASE,
     }, spawns, objects, navigate, { zones, initial, onState, searchNpcs });
