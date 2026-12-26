@@ -133,7 +133,7 @@ launcher asks for Node. `bunfig.toml` keeps scripts that call `node` on Bun.
 
 ```sh
 bun install
-bun run assets                  # pull the R2-hosted binary assets (maps/minimap/model-thumbs, ~109 MB) into public/. Needed only for a LOCAL run that should render maps -- the deployed site always loads them from R2. `-- --only maps` for one set, `-- --verify` to re-hash, `-- --all` to include the OPTIONAL sets (the 1.86 GB of extracted audio, excluded by default). See "Binary assets live on R2"
+bun run assets                  # pull the R2-hosted binary assets (maps/minimap/model-thumbs, ~173 MB) into public/. Needed only for a LOCAL run that should render maps -- the deployed site always loads them from R2. `-- --only maps` for one set, `-- --verify` to re-hash, `-- --all` to include the OPTIONAL sets (the 1.86 GB of extracted audio, excluded by default). See "Binary assets live on R2"
 bun scripts/publish-assets.mjs  # LOCAL: the reverse -- rescan public/ after an extract-*.py, rewrite scripts/data/assets-manifest.json, upload changed files to R2
 bun scripts/build-db.mjs        # build public/data/tortoise.sqlite (+ version.json)
 bun run dev                     # http://localhost:5173/tortoise-db-viewer/
@@ -146,6 +146,7 @@ python scripts/extract-icons.py       # LOCAL: client MPQ -> assets/icons/custom
 python scripts/extract-spell-icons.py # LOCAL: client SpellIcon.dbc -> scripts/data/spell-icon-map.json (+ custom spell icons)
 python scripts/build-atlas.py         # assets/icons/custom/*.webp -> public/icons/custom-atlas.{webp,json}
 python scripts/extract-maps.py        # LOCAL: client -> public/maps/*.webp + scripts/data/zones.json
+CLIENT_PROFILE=forever python scripts/extract-minimap.py # LOCAL: the same for WoW: Forever, at 512px -> public/minimap-forever + scripts/data/minimap-forever.json. Needs CascLib instead of StormLib (scripts/lib/casc.py)
 python scripts/extract-area-bounds.py # LOCAL: client ADTs -> scripts/data/area-grid.json (per-chunk area: exact coord->area) + scripts/data/subzone-bounds.json (per-area boxes: fallback + the `subzones` table's map extent). CLIENT_PROFILE=tbc + TW_CLIENT + AREA_BOUNDS_OUT=scripts/data/subzone-bounds-tbc.json + AREA_GRID_OUT=scripts/data/area-grid-tbc.json for the TBC client (the ONLY source of Outland bounds)
 python scripts/extract-wmo-areas.py   # LOCAL: client ADT WMO placements + WMOAreaTable.dbc -> scripts/data/wmo-areas.json (what the game calls the INSIDE of a cave/building, which the terrain over it does not know). CLIENT_PROFILE=tbc + TW_CLIENT + WMO_AREAS_OUT=scripts/data/wmo-areas-tbc.json for the TBC client
 python scripts/extract-item-sets.py   # LOCAL: client ItemSet.dbc -> scripts/data/item-sets.json (set names + bonuses + ItemID_* membership; build-db corrects items.set_id to it)
@@ -1324,6 +1325,16 @@ only on toggle), and serves tiles from `${ASSETS_BASE}minimap/`.
 Only overworld continents WITH spawns ship (the `SHIP` map in the script): Outland
 / Kalidar exist as client art but have no spawns → excluded. Scope = maps 0,1.
 
+**Forever has its own tiles** (`CLIENT_PROFILE=forever`, `minimap-forever`): its land differs from
+vanilla's, and its client draws a block at 512px, twice the old ones. All of it is kept, so
+`tile` is 512 in that manifest. Zephras Isle (map 2991) is a third world map there.
+- The client is a modern one: no MPQ, files known by number. `scripts/lib/casc.py` reads it
+  through CascLib (its header says how to build the DLL) and finds a block's picture in the WDT.
+- wago.tools blocks bulk file downloads, so this needs the installed game: LOCAL, by hand. After a
+  patch that redraws land, run it, publish, commit the manifest.
+- Its manifest carries two extras per map: `v`, a stamp of the pictures that goes into the tile urls
+  (tiles are cached for a year and this game changes), and `sea`, the colour painted around the map.
+
 **The tile pyramid is NOT committed** — it lives only on R2 (see "Binary assets live
 on R2"), like `public/maps`. Only the tiny `scripts/data/minimap.json` transform
 manifest is committed (Vite bundles it). Re-run `extract-minimap.py` on client map
@@ -1410,7 +1421,7 @@ changes, then `bun scripts/publish-assets.mjs` to push the new tiles.
   (committed — CI can't rebuild it; synced to R2 by deploy.yml) + the committed
   transform manifest `scripts/data/minimap.json`. See "Seamless world map (?worldmap=)".
   Per-map runs MERGE the manifest. Standalone reference C# tooling:
-  `X:\Programming\WoWTools.Minimaps` (not used by the build).
+  `F:\Programming\WoWTools.Minimaps` (not used by the build).
 - `scripts/extract-talents.py` — LOCAL: reads the client `Talent.dbc` +
   `TalentTab.dbc` → committed `scripts/data/talents.json` (talent-tree STRUCTURE:
   per class → tab → talent row/col/rank-spell-ids/prereq). Names/icons/tooltips are
