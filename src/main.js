@@ -17,7 +17,7 @@ import { runSearch, initSearchDropdown, ftsQuery } from "./search.js";
 import { DRESS_SLOT, HAND_BY_INV } from "./chargear.js";
 import { appearancePicker, readAppearance, appearanceParams, rememberAppearance, recallAppearance }
   from "./appearance.js";
-import { ASSETS_BASE, MAPS_BASE, MAPS_BASE_MAIN, MINIMAP_BASE, MAP_SUB, zoneArt, dungeonPicture, DATA_BASE, API_BASE, MODEL_THUMBS_BASE, OWN_ITEM_MODELS, RETAIL, resolveOrigins, DATASET, DATASETS, EXPANSION, OG_BASE, HAS_OG_API, getAtlasUrls } from "./config.js";
+import { ASSETS_BASE, MAPS_BASE, MAPS_BASE_MAIN, MINIMAP_BASE, MAP_SUB, zoneArt, dungeonPictures, DATA_BASE, API_BASE, MODEL_THUMBS_BASE, OWN_ITEM_MODELS, RETAIL, resolveOrigins, DATASET, DATASETS, EXPANSION, OG_BASE, HAS_OG_API, getAtlasUrls } from "./config.js";
 import { buildNavHtml, wireNav, closeNav } from "./nav.js";
 import { buildQuestMap } from "./questmap.js";
 import { showLeveling, showGuide } from "./guide.js";
@@ -4547,7 +4547,7 @@ async function showDungeon(id) {
     { id: "loot", label: "All Loot", ...regTable(lootCols, loot, { pageSize: 200 }) },
   ];
 
-  const bosses = RETAIL ? 0 : new Set(bossLoot.map((r) => r.boss)).size, picture = dungeonPicture(map.area);
+  const bosses = RETAIL ? 0 : new Set(bossLoot.map((r) => r.boss)).size, pictures = dungeonPictures(map);
   app.innerHTML = entityPage({
     cls: "zone-page", title: esc(map.name),
     facts: [
@@ -4555,12 +4555,12 @@ async function showDungeon(id) {
       ["Map ID", map.id + copyBtn(map.id, "map ID")],
       ["Bosses", bosses ? tabLink("bosses", `${bosses}`) : ""],
     ],
-    beside: picture ? `<img class="dungeon-pic" src="${picture}" alt="Map of ${esc(map.name)}" width="1024" height="683">` : "",
+    beside: pictures.length ? `<img class="dungeon-pic" src="${pictures.shift()}" alt="Map of ${esc(map.name)}" width="1024" height="683">` : "",
     below: tabs(tabDefs),
   });
   // Not every dungeon has one yet.
   const pic = app.querySelector(".dungeon-pic");
-  if (pic) pic.onerror = () => { pic.closest(".ent-view").classList.add("stacked"); pic.parentElement.remove(); };
+  if (pic) pic.onerror = () => { if (pictures.length) return void (pic.src = pictures.shift()); pic.closest(".ent-view").classList.add("stacked"); pic.parentElement.remove(); };
   mountTables();
   wireTabs();
 }

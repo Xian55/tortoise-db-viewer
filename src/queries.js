@@ -1175,7 +1175,7 @@ export const Q_TAXI_ROUTES = `
 
 // ---- dungeons / raids ----
 export const Q_DUNGEONS = `SELECT id, name, type, min_level, max_level FROM maps WHERE type IN (1,2) AND name <> '' AND hidden = 0 ORDER BY type, name`;
-export const Q_DUNGEON = `SELECT id, name, type, (SELECT MIN(entry) FROM areas WHERE map_id = ?1 AND zone_id = 0) AS area FROM maps WHERE id = ?1`;
+export const Q_DUNGEON = `SELECT id, name, type, (SELECT a.entry FROM areas a WHERE a.map_id = ?1 AND a.zone_id = 0 ORDER BY a.name = maps.name DESC, a.entry LIMIT 1) AS area FROM maps WHERE id = ?1`;
 // A zone's map type (0 open-world, 1 dungeon, 2 raid) -> lets the zone page
 // auto-detect that it's actually an instance and render dungeon/raid content.
 export const Q_MAP_TYPE = `SELECT id, name, type FROM maps WHERE id = ?1`;
