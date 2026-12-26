@@ -18,32 +18,12 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { TABLES } from "./lib/forever-tables.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (name) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? null : process.argv[i + 1]; };
 const OUT = arg("out") || process.env.FOREVER_DIR || join(ROOT, ".cache", "forever");
 const WAGO = "https://wago.tools", QUESTIE = "Questie/QuestieDB";
-
-export const TABLES = [
-  // items
-  "Item", "ItemSparse", "ItemEffect", "ItemXItemEffect", "ItemSet", "ItemSetSpell",
-  "ItemModifiedAppearance", "ItemAppearance", "ItemLimitCategory",
-  "ItemXBonusTree", "ItemBonusTreeNode", "ItemBonus", "ItemNameDescription", // "of the Bear" and the like
-  // what an item's budget comes to (lib/forever-items.mjs)
-  "RandPropPoints", "ItemArmorQuality", "ItemArmorTotal", "ItemArmorShield", "ArmorLocation",
-  "ItemDamageOneHand", "ItemDamageOneHandCaster", "ItemDamageTwoHand", "ItemDamageTwoHandCaster",
-  "ItemDamageRanged", "ItemDamageThrown", "ItemDamageWand", "ItemDamageAmmo",
-  // spells
-  "Spell", "SpellName", "SpellMisc", "SpellEffect", "SpellLevels", "SpellPower", "SpellCooldowns",
-  "SpellAuraOptions", "SpellCategories", "SpellShapeshift", "SpellTargetRestrictions", "SpellReagents",
-  "SpellCastTimes", "SpellDuration", "SpellRange", "SpellRadius", "SpellItemEnchantment",
-  "SkillLine", "SkillLineAbility", "Talent", "TalentTab", "SpellDescriptionVariables", "SpellXDescriptionVariables",
-  // the world
-  "AreaTable", "Map", "UiMap", "UiMapAssignment", "Faction", "FactionTemplate", "Creature", "GameObjects", "Lock",
-  "CreatureDisplayInfo", "ChrRaces", "ChrClasses", "CharBaseInfo", "QuestXP",
-  // file ids -> names (icons), and the client's own words for the stats
-  "ManifestInterfaceData", "GlobalStrings",
-];
 
 async function get(url, as, tries = 4) {
   for (let n = 1; ; n++) {

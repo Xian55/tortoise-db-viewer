@@ -6,10 +6,29 @@ import { join } from "node:path";
 import { readCsv } from "./csv.mjs";
 import { modernText } from "./moderntext.mjs";
 
+/** Is a decoded value what the CSV says? Floats lose digits on the way, texts their \r. */
+export const sameValue = (a, csv) => (typeof a === "string" ? a.replace(/\r/g, "") === csv.replace(/\r/g, "") : Math.abs(a - +csv) <= 1e-3 * Math.max(1, Math.abs(a)));
+
+/** Lays one table's hotfixes (scripts/extract-forever-cache.mjs) over its rows, in place.
+ *  A changed column is kept as [what the client said, what the server says]: once a newer
+ *  client says something else than back then, the client is the newer of the two and wins. */
+export function applyHotfixes({ cols, rows }, { changed = {}, added = {} } = {}) {
+  const id = cols.get("ID"), ids = new Set();
+  for (const r of rows) {
+    ids.add(r[id]);
+    for (const [col, [was, now]] of Object.entries(changed[r[id]] || {})) {
+      const i = cols.get(col);
+      if (i !== undefined && sameValue(was, r[i])) r[i] = String(now);
+    }
+  }
+  for (const [k, rec] of Object.entries(added)) if (!ids.has(k)) rows.push([...cols.keys()].map((c) => (c === "ID" ? k : String(rec[c] ?? 0))));
+}
+
 /** table(name, cols) -> [[value…], …] in the asked column order; numbers unless `$` leads the name. */
-export function clientTables(dir) {
+export function clientTables(dir, hotfixes = {}) {
   return (name, want) => {
     const { cols, rows } = readCsv(readFileSync(join(dir, `${name}.csv`), "utf8"));
+    if (hotfixes[name]) applyHotfixes({ cols, rows }, hotfixes[name]);
     const at = want.map((w) => {
       const text = w[0] === "$", i = cols.get(text ? w.slice(1) : w);
       if (i === undefined) throw new Error(`${name}.csv has no column ${w}: the export changed`);

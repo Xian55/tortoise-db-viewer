@@ -34,7 +34,9 @@ if (!VANILLA || !existsSync(VANILLA)) { console.error("CMANGOS_DB must name clas
 const { build, questie } = JSON.parse(readFileSync(join(DIR, "source.json"), "utf8"));
 console.log(`WoW: Forever ${build}, QuestieDB ${questie}`);
 
-const table = clientTables(join(DIR, "db2"));
+// What the game server changed since that client was built (scripts/extract-forever-cache.mjs).
+const hotfixes = JSON.parse(readFileSync(join(ROOT, "scripts", "data", "forever-hotfixes.json"), "utf8")).tables;
+const table = clientTables(join(DIR, "db2"), hotfixes);
 const rowsBy = (name, cols) => new Map(table(name, cols).map((r) => [r[0], r]));
 const Q = readQuestieDb(join(DIR, "questiedb-forever.zip"));
 

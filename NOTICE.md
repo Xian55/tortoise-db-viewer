@@ -38,8 +38,8 @@ There is no server for this game to take data from. The dataset (`data-forever/â
   Questie.
 - **cMaNGOS classic-db**, GPL v3, as above: what Forever kept of the vanilla world.
 - **The game client's tables**, read through <https://wago.tools>, plus a committed extract of the
-  items the game server sends at login (`scripts/data/forever-items.json`): Blizzard content, see
-  below.
+  items and changes the game server sends at login (`scripts/data/forever-items.json`,
+  `scripts/data/forever-hotfixes.json`): Blizzard content, see below.
 
 The rules that turn the client's item budgets into numbers follow
 <https://github.com/wowsims/forever> and <https://github.com/wowlayerup-forever/opendata>, both under
