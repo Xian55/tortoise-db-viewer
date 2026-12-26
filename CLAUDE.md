@@ -171,7 +171,7 @@ SQL_SOURCE=cmangos DATA_SUBDIR=data-vanilla-cmangos bun scripts/build-db.mjs # b
 bun scripts/fetch-forever.mjs         # WoW: Forever: client tables (wago.tools) + QuestieDB into .cache/forever. `--check` prints the newest versions only
 CMANGOS_DB=…/classicmangos.sqlite bun scripts/build-forever-source.mjs # -> .cache/forever/forever.sqlite + dbc.json + client/ + zones.json, prints the build-db environment. See "The /forever row"
 bun scripts/check-forever.mjs         # is the built Forever DB fit to publish (armory numbers, table sizes)
-bun scripts/extract-forever-cache.mjs # LOCAL: items only the game server sends -> scripts/data/forever-items.json. Log in, quit the game, run, commit
+bun scripts/extract-forever-cache.mjs # LOCAL: what only the game server sends -> scripts/data/forever-items.json (items) + forever-hotfixes.json (changes to rows the client has). Log in, quit the game, run, commit
 bun scripts/probe-wowhead-thumbs.mjs  # LOCAL: classify every creature display_id by whether Wowhead's Classic webthumb exists -> scripts/data/model-thumb-missing.json (the 404 set = Turtle-custom models to render ourselves). Needs built DB. --fresh ignores the cache
 python scripts/render-model-thumbs.py # LOCAL: render the missing-worklist creature models (client MPQ -> M2 v256 parse -> headless-GL) -> public/model-thumbs/<displayId>.webp (300x300 transparent) + manifest.json. Skips CHARACTER models (need char-texture compositing). --only ID / --size N / --characters / --force. Needs moderngl+numpy+Pillow+StormLib+GPU
 python scripts/extract-item-appearance.py # LOCAL: client ItemDisplayInfo.dbc + the built DB -> scripts/data/item-appearance.json (display_id -> model/texture/geosets/component textures; powers the 3D tab). --probe prints the field-layout evidence and writes nothing. Run build-db FIRST
@@ -1775,6 +1775,9 @@ cMaNGOS classic-db               ┘   → build-db.mjs (SQL_SOURCE=cmangos) →
 - **wago.tools allows `/api/` and `/db2/<Table>/csv` only.** `/hotfixes` is forbidden, and
   a third of the items have no name or stats in the client files (the server sends them at login).
   Those come from `forever-items.json`, the one part CI cannot refresh.
+- **A hotfix does not move the build number**, so no watcher sees one. `extract-forever-cache.mjs`
+  writes them to `forever-hotfixes.json` as `[client's value, server's value]`; `applyHotfixes()`
+  uses one only while the client still says the old value, so a newer client wins by itself.
 - **An item row holds shares of a budget, not numbers.** `lib/forever-items.mjs` does the sums;
   `check-forever.mjs` compares 14 items with what Blizzard's armory shows, on every rebuild.
 - **Stats are points** (14 crit = 1% at 60). `build-db` turns a "1% crit" equip spell into 14

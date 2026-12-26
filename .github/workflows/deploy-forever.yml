@@ -10,12 +10,22 @@ name: Deploy WoW Forever dataset
 #
 # and one behind it: check-forever.mjs, which refuses a database that lost something. Nobody
 # looks at these builds before they go live -- watch-forever.yml starts one whenever the game
-# or Questie moves.
+# or Questie moves. It cannot see what the game server changes between two builds (hotfixes):
+# those are committed (scripts/extract-forever-cache.mjs), and a push that touches them, or
+# the scripts that put the dataset together, starts one too.
 #
 # Rollout: run one normal `main` deploy first (ships the frontend, the /forever app shell and
 # VITE_DATA_BASE_FOREVER), THEN run this once to populate R2.
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/data/forever-*.json'
+      - 'scripts/build-forever-source.mjs'
+      - 'scripts/fetch-forever.mjs'
+      - 'scripts/lib/forever-*.mjs'
+      - '!scripts/lib/*.test.mjs'
   workflow_dispatch:
     inputs:
       accept_smaller:
@@ -62,7 +72,7 @@ jobs:
           path: |
             .cache/forever/db2
             .cache/forever/source.json
-          key: forever-tables-${{ steps.v.outputs.build }}-${{ hashFiles('scripts/fetch-forever.mjs') }}
+          key: forever-tables-${{ steps.v.outputs.build }}-${{ hashFiles('scripts/lib/forever-tables.mjs') }}
 
       - name: Download client tables + QuestieDB
         run: bun scripts/fetch-forever.mjs --build "$BUILD" --questie "$QUESTIE"

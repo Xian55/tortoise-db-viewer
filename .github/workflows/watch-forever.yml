@@ -7,6 +7,9 @@ name: Watch WoW Forever
 # build is announced before all of its tables can be downloaded, so the first rebuild may
 # fail, and a watcher that only remembers "seen" would never try again. The cache entry
 # limits that to one try in six hours.
+#
+# Hotfixes move neither number, so they are not seen here: see deploy-forever.yml.
+# GitHub drops scheduled runs when it is busy: expect one every four to seven hours.
 
 on:
   schedule:
